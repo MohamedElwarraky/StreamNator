@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:clipChildren="false">
+    <LinearLayout android:id="@+id/row_header" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/row_header_start" android:layout_marginEnd="@dimen/row_header_start"
+        android:background="@drawable/focus_plain" android:minHeight="40dp"
+        android:clickable="true" android:focusable="true" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingEnd="8dp">
+        <!-- The weight makes a long name wrap instead of pushing out the labels after it -->
+        <TextView android:id="@+id/row_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_weight="1" android:textColor="@color/white"
+            android:textSize="17sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/row_kind" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="10dp" android:textColor="@color/text_secondary" android:textSize="12sp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="6dp" android:text="&#8250;" android:textColor="@color/red_accent"
+            android:textSize="18sp"/>
+    </LinearLayout>
+    <FrameLayout android:id="@+id/row_content" android:layout_width="match_parent" android:layout_height="140dp"
+        android:clipChildren="false">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/row_list" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:clipToPadding="false" android:paddingStart="@dimen/screen_side"
+            android:paddingTop="6dp" android:paddingEnd="@dimen/screen_side"/>
+        <TextView android:id="@+id/row_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical" android:layout_marginStart="@dimen/screen_side"
+            android:background="@drawable/focus_plain" android:padding="8dp"
+            android:textColor="@color/text_secondary" android:textSize="14sp"/>
+    </FrameLayout>
+</LinearLayout>

@@ -11,6 +11,29 @@ import java.util.concurrent.TimeUnit
 
 interface XtreamApi {
     @GET("player_api.php")
+    suspend fun getSeriesCategories(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series_categories"
+    ): List<XtreamCategory>
+
+    @GET("player_api.php")
+    suspend fun getSeriesByCategory(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series",
+        @Query("category_id") categoryId: String
+    ): List<XtreamSeries>
+
+    @GET("player_api.php")
+    suspend fun getSeriesInfo(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series_info",
+        @Query("series_id") seriesId: Int
+    ): com.google.gson.JsonObject
+
+    @GET("player_api.php")
     suspend fun getLiveCategories(
         @Query("username") username: String,
         @Query("password") password: String,
@@ -72,13 +95,13 @@ data class EpisodeResponse(
 )
 
 object ApiClient {
-    fun createXtreamApi(baseUrl: String): XtreamApi {
-        val gson = GsonBuilder().setLenient().create()
+    fun createXtreamApi(baseUrl: String, userAgent: String = "StreamNator/1.0"): XtreamApi {
+        val gson = GsonBuilder()
+            .setLenient()
+            .setFieldNamingPolicy(com.google.gson.FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .create()
 
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
+        val client = createOkHttpClient(userAgent)
 
         val normalizedUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
 

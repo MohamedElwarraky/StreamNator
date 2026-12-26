@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -18,6 +19,7 @@ import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.db.ChannelEntity
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.ui.player.PlayerActivity
+import com.streamnator.app.util.loadArtwork
 import com.streamnator.app.ui.epg.EpgGridActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,6 +42,8 @@ class ChannelBrowserActivity : AppCompatActivity() {
     private var lastWatchedChannel: ChannelEntity? = null
     private var allChannels = listOf<ChannelEntity>()
     private var isSearching = false
+    private var groupSource: LiveData<List<ChannelEntity>>? = null // Null shows all channels
+    private var groupChannels = listOf<ChannelEntity>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +66,11 @@ class ChannelBrowserActivity : AppCompatActivity() {
         }
 
         loadDashboard()
+        intent.getStringExtra(EXTRA_GROUP)?.let { selectGroup(it) }
+    }
+
+    companion object {
+        const val EXTRA_GROUP = "group"
     }
 
     private fun setupSearch() {
@@ -159,7 +168,7 @@ class ChannelBrowserActivity : AppCompatActivity() {
     private fun loadAllChannels() {
         channelRepo.getChannelsByPlaylist(playlistId).observe(this) { channels ->
             allChannels = channels
-            if (!isSearching) {
+            if (!isSearching && groupSource == null) {
                 channelAdapter.submitList(channels)
             }
         }
@@ -178,19 +187,31 @@ class ChannelBrowserActivity : AppCompatActivity() {
         searchBox.text.clear()
         when (group) {
             "Dashboard" -> showDashboardView()
-            "All Channels" -> { showListView(); showAllChannels() }
+            "All Channels" -> { showListView(); showGroup(null) }
             "Favorites" -> {
                 showListView()
-                channelRepo.getFavorites(playlistId).observe(this) { channelAdapter.submitList(it) }
+                showGroup(channelRepo.getFavorites(playlistId))
             }
             "Recently Watched" -> {
                 showListView()
-                channelRepo.getRecentlyWatched(playlistId).observe(this) { channelAdapter.submitList(it) }
+                showGroup(channelRepo.getRecentlyWatched(playlistId))
             }
             else -> {
                 showListView()
-                channelRepo.getChannelsByGroup(playlistId, group).observe(this) { channelAdapter.submitList(it) }
+                showGroup(channelRepo.getChannelsByGroup(playlistId, group))
             }
+        }
+    }
+
+    /** Stops the previous group's updates so they cannot replace the selected list. */
+    private fun showGroup(source: LiveData<List<ChannelEntity>>?) {
+        groupSource?.removeObservers(this)
+        groupSource = source
+        groupChannels = emptyList()
+        showAllChannels()
+        source?.observe(this) { channels ->
+            groupChannels = channels
+            if (!isSearching) channelAdapter.submitList(channels)
         }
     }
 
@@ -215,7 +236,7 @@ class ChannelBrowserActivity : AppCompatActivity() {
 
     private fun showAllChannels() {
         isSearching = false
-        channelAdapter.submitList(allChannels)
+        channelAdapter.submitList(if (groupSource == null) allChannels else groupChannels)
     }
 
     private fun toggleFavorite(channel: ChannelEntity) {
@@ -268,6 +289,7 @@ class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.VH>() {
         val ch = items[pos]
         holder.name.text = ch.name
         holder.group.text = ch.groupTitle
+        holder.logo.loadArtwork(ch.tvgLogo)
         val isFav = favoriteIds.contains(ch.id)
         holder.favBtn.text = if (isFav) "\u2605" else "\u2606"
         holder.favBtn.setTextColor(if (isFav) 0xFFE50914.toInt() else 0xFFFFFFFF.toInt())
@@ -283,6 +305,7 @@ class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.VH>() {
         val channelRow: View = view.findViewById(R.id.channel_info)
         val name: TextView = view.findViewById(R.id.channel_name)
         val group: TextView = view.findViewById(R.id.channel_group)
+        val logo: ImageView = view.findViewById(R.id.channel_logo)
         val favBtn: Button = view.findViewById(R.id.btn_fav)
     }
 }
@@ -304,13 +327,7 @@ class HorizontalChannelAdapter : RecyclerView.Adapter<HorizontalChannelAdapter.V
     override fun onBindViewHolder(holder: VH, pos: Int) {
         val ch = items[pos]
         holder.name.text = ch.name
-        if (ch.tvgLogo.isNotEmpty()) {
-            holder.logo.load(ch.tvgLogo) {
-                crossfade(true)
-                error(android.R.drawable.ic_media_play)
-                placeholder(android.R.drawable.ic_media_play)
-            }
-        }
+        holder.logo.loadArtwork(ch.tvgLogo)
         holder.itemView.setOnClickListener { onItemClick?.invoke(ch) }
         holder.itemView.setOnLongClickListener { onItemLongClick?.invoke(ch); true }
     }
@@ -332,7 +349,7 @@ class GroupAdapter : RecyclerView.Adapter<GroupAdapter.VH>() {
 
     override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_group, parent, false)
-        view.isFocusable = true; view.isFocusableInTouchMode = true
+        view.isFocusable = true
         return VH(view)
     }
 

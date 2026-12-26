@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -17,6 +18,7 @@
         android:name=".StreamNatorApp"
         android:allowBackup="true"
         android:icon="@android:drawable/sym_def_app_icon"
+        android:banner="@drawable/banner"
         android:label="StreamNator"
         android:supportsRtl="true"
         android:theme="@style/Theme.StreamNator"
@@ -24,10 +26,10 @@
         android:networkSecurityConfig="@xml/network_security_config">
 
         <activity
-            android:name=".ui.home.HomeActivity"
+            android:name=".ui.main.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape">
+            android:windowSoftInputMode="adjustPan|stateHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -36,36 +38,32 @@
         </activity>
 
         <activity
+            android:name=".ui.home.HomeActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <activity
             android:name=".ui.channels.ChannelBrowserActivity"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
+            android:launchMode="singleTask" />
 
         <activity
             android:name=".ui.player.PlayerActivity"
-            android:configChanges="orientation|screenSize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape"
             android:theme="@style/Theme.StreamNator.Player" />
 
         <activity
             android:name=".ui.epg.EpgGridActivity"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
-
-        <activity
-            android:name=".ui.vod.VodBrowserActivity"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
+            android:launchMode="singleTask" />
 
         <activity
             android:name=".ui.settings.SettingsActivity"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
+            android:launchMode="singleTask" />
 
         <activity
             android:name=".ui.search.SearchActivity"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape" />
+            android:launchMode="singleTask" />
 
         <service
             android:name=".service.PlaybackService"
@@ -75,5 +73,18 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <activity
+            android:name=".download.DownloadsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".history.HistoryActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

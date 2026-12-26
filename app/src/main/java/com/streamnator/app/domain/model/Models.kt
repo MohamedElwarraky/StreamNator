@@ -80,7 +80,7 @@ data class XtreamStream(
     val streamId: Int,
     val name: String,
     val streamType: String,
-    val streamIcon: String = "",
+    val streamIcon: String? = null,
     val categoryId: String,
     val added: String = "",
     val rating: String = "",

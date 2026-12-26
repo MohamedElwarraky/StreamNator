@@ -15,6 +15,7 @@ import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.db.ChannelEntity
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.ui.player.PlayerActivity
+import com.streamnator.app.util.loadArtwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +107,7 @@ class SearchAdapter : RecyclerView.Adapter<SearchAdapter.VH>() {
         val ch = items[pos]
         holder.name.text = ch.name
         holder.group.text = ch.groupTitle
+        holder.logo.loadArtwork(ch.tvgLogo)
 
         val isFav = favoriteIds.contains(ch.id)
         holder.favBtn.text = if (isFav) "\u2605" else "\u2606"
@@ -125,6 +127,7 @@ class SearchAdapter : RecyclerView.Adapter<SearchAdapter.VH>() {
         val channelRow: View = view.findViewById(R.id.channel_info)
         val name: TextView = view.findViewById(R.id.channel_name)
         val group: TextView = view.findViewById(R.id.channel_group)
+        val logo: ImageView = view.findViewById(R.id.channel_logo)
         val favBtn: Button = view.findViewById(R.id.btn_fav)
     }
 }

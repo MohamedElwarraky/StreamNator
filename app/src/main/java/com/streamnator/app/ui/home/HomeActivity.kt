@@ -6,17 +6,15 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.streamnator.app.R
 import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.db.PlaylistEntity
 import com.streamnator.app.data.repository.PlaylistRepository
-import com.streamnator.app.ui.channels.ChannelBrowserActivity
+import com.streamnator.app.ui.main.MainActivity
 import com.streamnator.app.ui.settings.SettingsActivity
 import com.streamnator.app.util.FocusHelper
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -39,7 +37,8 @@ class HomeActivity : AppCompatActivity() {
 
         adapter.onItemClick = { playlist ->
             (application as StreamNatorApp).prefs.setActivePlaylistId(playlist.id)
-            startActivity(Intent(this, ChannelBrowserActivity::class.java))
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
         }
 
         adapter.onItemLongClick = { playlist ->
@@ -58,21 +57,6 @@ class HomeActivity : AppCompatActivity() {
             adapter.submitList(playlists)
             if (playlists.isNotEmpty()) {
                 recyclerView.requestFocus()
-            }
-        }
-
-        lifecycleScope.launch {
-            val prefs = (application as StreamNatorApp).prefs
-            if (prefs.getAutoRefresh()) {
-                playlistRepo.getAllPlaylists().observe(this@HomeActivity) { list ->
-                    lifecycleScope.launch {
-                        for (item in list) {
-                            if (item.autoRefresh) {
-                                try { playlistRepo.refreshPlaylist(item) } catch (_: Exception) {}
-                            }
-                        }
-                    }
-                }
             }
         }
     }

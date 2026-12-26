@@ -9,6 +9,5 @@
     android:textColor="@color/white"
     android:textSize="14sp"
     android:focusable="true"
-    android:focusableInTouchMode="true"
     android:background="@drawable/focus_border"
     android:clickable="true" />

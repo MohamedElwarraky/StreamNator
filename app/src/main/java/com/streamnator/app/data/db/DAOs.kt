@@ -106,6 +106,9 @@ interface EpgSourceDao {
     @Query("SELECT * FROM epg_sources")
     fun getAll(): LiveData<List<EpgSourceEntity>>
 
+    @Query("SELECT * FROM epg_sources")
+    suspend fun getAllNow(): List<EpgSourceEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(source: EpgSourceEntity): Long
 

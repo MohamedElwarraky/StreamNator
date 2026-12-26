@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
+}
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun localString(key: String): String {
+    val value = localProperties.getProperty(key, "").trim()
+    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
 
 android {
@@ -10,10 +22,19 @@ android {
 
     defaultConfig {
         applicationId = "com.streamnator.app"
-        minSdk = 21
+        minSdk = 30
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+
+        buildConfigField("String", "DEFAULT_XTREAM_NAME", localString("default.xtream.name"))
+        buildConfigField("String", "DEFAULT_XTREAM_HOST", localString("default.xtream.host"))
+        buildConfigField("String", "DEFAULT_XTREAM_USER", localString("default.xtream.user"))
+        buildConfigField("String", "DEFAULT_XTREAM_PASS", localString("default.xtream.pass"))
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

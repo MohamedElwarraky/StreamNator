@@ -59,7 +59,7 @@ class PlaylistRepository(
         val user = playlist.xtreamUser ?: throw Exception("No Xtream username")
         val pass = playlist.xtreamPass ?: throw Exception("No Xtream password")
 
-        val api = ApiClient.createXtreamApi(host)
+        val api = ApiClient.createXtreamApi(host, playlist.userAgent ?: "StreamNator/1.0")
 
         try {
             val categories = api.getLiveCategories(user, pass)
@@ -74,7 +74,7 @@ class PlaylistRepository(
                             name = stream.name,
                             url = "${host.trimEnd('/')}/${user}/${pass}/${stream.streamId}",
                             groupTitle = category.categoryName,
-                            tvgLogo = stream.streamIcon,
+                            tvgLogo = stream.streamIcon.orEmpty(),
                             num = index + 1
                         )
                     }

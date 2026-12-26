@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/dark_bg"
+    android:paddingStart="@dimen/screen_side" android:paddingEnd="@dimen/screen_side">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical">
+        <TextView android:id="@+id/btn_back" android:layout_width="48dp" android:layout_height="40dp"
+            android:background="@drawable/pill" android:clickable="true" android:focusable="true"
+            android:contentDescription="@string/back" android:gravity="center" android:text="&#8592;"
+            android:textColor="@color/white" android:textSize="18sp"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/downloads" android:textColor="@color/white" android:textSize="20sp"
+                android:textStyle="bold"/>
+            <TextView android:id="@+id/downloads_folder" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:ellipsize="middle" android:singleLine="true"
+                android:textColor="@color/text_secondary" android:textSize="12sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/downloads_sort" android:layout_width="wrap_content" android:layout_height="40dp"
+            android:layout_marginEnd="8dp" android:background="@drawable/pill" android:clickable="true"
+            android:focusable="true" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:text="@string/sort" android:textColor="@color/white" android:textSize="14sp"/>
+        <TextView android:id="@+id/downloads_change" android:layout_width="wrap_content" android:layout_height="40dp"
+            android:background="@drawable/pill" android:clickable="true" android:focusable="true"
+            android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:text="@string/change_folder" android:textColor="@color/white" android:textSize="14sp"/>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/downloads_list"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <TextView android:id="@+id/downloads_message" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center"
+            android:textColor="@color/text_secondary" android:textSize="16sp"/>
+    </FrameLayout>
+</LinearLayout>
+

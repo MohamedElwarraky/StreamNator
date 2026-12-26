@@ -12,7 +12,7 @@ version="1.0" encoding="utf-8"?>
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/group_list"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
         <Button android:id="@+id/btn_back_home" android:layout_width="match_parent"
-            android:layout_height="48dp" android:text="← Home" android:textColor="@color/white"
+            android:layout_height="48dp" android:text="← Back" android:textColor="@color/white"
             android:focusable="true" android:focusableInTouchMode="true"
             android:background="@drawable/focus_border" android:layout_marginTop="8dp"/>
     </LinearLayout>

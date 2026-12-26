@@ -38,7 +38,7 @@
 | **M3U Parsing** | Custom parser (regex-based, handles `#EXTINF` tags) |
 | **XMLTV Parsing** | Custom SAX-based parser for EPG data |
 | **Build System** | Gradle Kotlin DSL |
-| **Min SDK** | 21 (Android 5.0) |
+| **Min SDK** | 30 (Android 11) |
 | **Target SDK** | 34 (Android 14) |
 
 ---
@@ -93,7 +93,7 @@ iptvnator/
 - **Android Studio** Hedgehog (2023.1.1) or newer
 - **JDK 17**
 - **Android SDK 34**
-- An Android TV device or emulator running Android 5.0+
+- An Android TV device or emulator running Android 11+
 
 ### Build & Run
 
