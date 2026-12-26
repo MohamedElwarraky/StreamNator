@@ -1,7 +1,7 @@
 # StreamNator Android features and PC comparison
 
 Reference for keeping the Android and PC versions the same. The PC column is based on the PC
-README and a review of its Browse and Downloads code, not on running the PC app.
+README, code review, and synthetic UI checks; provider-backed workflows have not been verified.
 
 - **Yes**: already on PC
 - **Partly**: exists but behaves differently
@@ -29,15 +29,15 @@ README and a review of its Browse and Downloads code, not on running the PC app.
 | Red progress bar on partly watched cards | Missing | |
 | Check mark on downloaded cards | Missing | |
 | 1.05 scale on hover or focus | Missing | |
-| Add to Favorites from a card | Missing | Available in the detailed lists |
+| Add to Favorites from a card | Partly | Available in movie and series details and the catalog lists |
 
 ## Details and playback
 
 | Android feature | PC | Difference on PC |
 |---|---|---|
-| Movie window: poster, category, genre, rating, date, duration, description, actors, director | Partly | Shown in the three-column view's panel |
-| Movie window buttons: Play, My List, Download | Missing | |
-| Series window: large image, season dropdown, episode list | Partly | Series, season and episode lists |
+| Movie window: poster, category, genre, rating, date, duration, description, actors, director | Yes | PC also retains the three-column panel |
+| Movie window buttons: Play, My List, Download | Yes | |
+| Series window: large image, season dropdown, episode list | Partly | PC uses a desktop dialog and an episode context menu for downloads |
 | Whole poster shown without cropping | Yes | |
 | Continue or Start from beginning question | Yes | When "Previously started media" is set to Ask |
 | Resume position shared by stream and downloaded file | Check | Not verified |
@@ -51,7 +51,7 @@ README and a review of its Browse and Downloads code, not on running the PC app.
 |---|---|---|
 | History with date and time | Yes | Separate Live, Movies and Series lists |
 | "Stopped at 23:10 of 45:00 (51%)" on each entry | Missing | Position is saved but not listed |
-| "Watched" or "Stopped at" in the episode list | Missing | |
+| "Watched" or "Stopped at" in the episode list | Yes | Shown in the series details dialog |
 | Remove one entry or clear everything | Yes | |
 
 ## Downloads
