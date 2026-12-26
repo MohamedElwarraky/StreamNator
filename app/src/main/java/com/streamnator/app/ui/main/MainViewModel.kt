@@ -200,6 +200,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun resolveSeriesId(name: String): String? {
+        val current = catalog ?: return null
+        val titles = series ?: current.index(Kind.SERIES).also { series = it }
+        val key = Title.normalize(name)
+        return titles.singleOrNull { it.searchKey == key }?.id
+    }
+
     /** Viewing history rows always stay in the order they were watched. */
     fun needsSort(row: Row) = sort != SortOrder.DEFAULT &&
         !row.id.startsWith("recent:") && !row.id.startsWith("continue:")

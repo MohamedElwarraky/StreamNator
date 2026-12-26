@@ -38,7 +38,7 @@ object History {
             val o = saved.getJSONObject(i)
             val item = PlayerQueue.Item(
                 o.getString("title"), o.getString("subtitle"), o.getString("image"),
-                o.getString("url"), 0, o.getString("series")
+                o.getString("url"), 0, o.getString("series"), o.optString("seriesId")
             )
             val key = o.getString("key")
             entries[key] = HistoryEntry(
@@ -114,7 +114,8 @@ object History {
                 array.put(
                     JSONObject().put("key", it.key).put("kind", it.kind.name).put("title", it.item.title)
                         .put("subtitle", it.item.subtitle).put("image", it.item.image.orEmpty())
-                        .put("url", it.item.url).put("series", it.item.series).put("playlist", it.playlistId)
+                        .put("url", it.item.url).put("series", it.item.series).put("seriesId", it.item.seriesId)
+                        .put("playlist", it.playlistId)
                         .put("position", it.position).put("duration", it.duration).put("watched", it.watchedAt)
                 )
             }

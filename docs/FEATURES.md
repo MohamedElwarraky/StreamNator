@@ -11,17 +11,19 @@ README and a review of its Browse and Downloads code, not on running the PC app.
 
 | Android feature | PC | Difference on PC |
 |---|---|---|
-| Dark theme: `#141414` background, `#181818` cards, `#E50914` accent | Partly | Browse only; dialogs and other pages use the app theme |
+| Dark theme: `#141414` background, `#181818` cards, `#E50914` accent | Partly | Browse uses these colors; dialogs and other pages use the app theme |
 | Tabs: All, Live TV, Movies, Series, Favorites | Yes | |
 | Category rows, and a grid when a category is opened | Yes | Rows move a page at a time with arrows |
 | Category filter | Yes | |
 | Search with a 200 ms delay | Yes | Search text handling may differ |
 | Only visible rows and cards are drawn | Yes | |
 | Initials when artwork is missing | Yes | |
+| StreamNator header and Android-sized browse cards | Yes | Dialogs and other pages still differ |
 | Full category titles that wrap | Partly | One line; very long names can be cut off |
 | Sort: default, A-Z, Z-A, highest rated | Yes | PC also has lowest rated |
 | Sort: newest first, oldest first | Missing | |
 | Continue Watching rows on the home screen | Missing | |
+| Resume a series episode with its full episode list in the player | Missing | |
 | Recently Watched rows (channels) | Missing | History is a separate page |
 | Current programme under live channel cards | Missing | EPG is in the information panel |
 | Red progress bar on partly watched cards | Missing | |
@@ -64,6 +66,7 @@ README and a review of its Browse and Downloads code, not on running the PC app.
 | Continue an interrupted file from where it stopped | Missing | Partial files are deleted |
 | Queue restored after restarting the app | Missing | |
 | Choose the download folder | Yes | |
+| Choose an app-specific folder with a remote-friendly optional subfolder | Missing | Android TV can select a folder from the focused list without navigating the system folder picker |
 | `Movies` and `Series/<name>` subfolders | Missing | Files go directly into the folder |
 | Folder scanned to detect downloaded files | Missing | Completed downloads are recorded in an index |
 | Downloaded file played first, otherwise the stream | Yes | |
@@ -80,6 +83,8 @@ README and a review of its Browse and Downloads code, not on running the PC app.
 | Several playlists or accounts | Yes | |
 
 Android only accesses the one download folder the user picks. A PC app does not need this permission.
+
+Android builds produce one universal APK instead of separate ABI-specific APKs.
 
 ## On PC but not on Android
 

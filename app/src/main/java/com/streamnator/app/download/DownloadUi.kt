@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -33,6 +34,10 @@ class DownloadUi(private val activity: AppCompatActivity) {
     fun chooseFolder(then: (() -> Unit)? = null) {
         afterFolder = then
         val options = mutableListOf<Pair<String, () -> Unit>>()
+        for (folder in activity.getExternalFilesDirs(null).filterNotNull()) {
+            val place = if (Environment.isExternalStorageRemovable(folder)) "SD card or USB" else "Internal storage"
+            options.add("$place (StreamNator app folder)" to { chooseAppFolder(folder) })
+        }
         val volumes = activity.getSystemService(StorageManager::class.java).storageVolumes
         for (volume in volumes) {
             val root = volume.directory
@@ -41,14 +46,56 @@ class DownloadUi(private val activity: AppCompatActivity) {
             val id = if (volume.isPrimary) "primary" else volume.uuid ?: continue
             options.add("$name (visible folder)" to { openPicker(suggestedFolder(root, id)) })
         }
-        for (folder in activity.getExternalFilesDirs(null).filterNotNull()) {
-            val place = if (Environment.isExternalStorageRemovable(folder)) "SD card or USB" else "Internal storage"
-            options.add("$place (hidden app folder)" to { useFolder(Uri.fromFile(folder)) })
+        if (options.isEmpty()) {
+            afterFolder = null
+            toast("No download folders are available")
+            return
         }
-        AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity)
             .setTitle("Where should downloads be saved?")
             .setItems(options.map { it.first }.toTypedArray()) { _, index -> options[index].second() }
-            .show()
+            .create()
+        dialog.show()
+        dialog.listView.setSelection(0)
+        dialog.listView.requestFocus()
+    }
+
+    private fun chooseAppFolder(root: File) {
+        val subfolder = EditText(activity).apply {
+            hint = "Optional subfolder name"
+            isSingleLine = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("StreamNator app folder")
+            .setMessage("This folder is private to StreamNator. Enter an optional subfolder name, or leave it blank.")
+            .setView(subfolder)
+            .setPositiveButton("Use folder", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = subfolder.text.toString().trim()
+                if (name.isNotEmpty() && (
+                        name == "." || name == ".." || name.any {
+                            it == '/' || it == '\\' || it.code < 32
+                        }
+                    )) {
+                    subfolder.error = "Enter one folder name"
+                    return@setOnClickListener
+                }
+                val folder = if (name.isEmpty()) root else File(root, name)
+                if ((!folder.isDirectory && !folder.mkdirs()) || !folder.isDirectory) {
+                    toast("Could not create the download folder")
+                    return@setOnClickListener
+                }
+                useFolder(Uri.fromFile(folder))
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+        subfolder.requestFocus()
     }
 
     /** Where the picker opens: the previous folder, or Download/StreamNator when it can be created. */

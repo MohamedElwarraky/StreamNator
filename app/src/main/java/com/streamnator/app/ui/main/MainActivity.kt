@@ -217,7 +217,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle(title.name)
                 .setMessage(History.progressText(watched))
-                .setPositiveButton("Resume") { _, _ -> History.play(this, watched) }
+                .setPositiveButton("Resume") { _, _ -> resumeHistory(watched) }
                 .setNegativeButton("Remove from history") { _, _ -> History.remove(watched.key) }
                 .show()
             return
@@ -283,7 +283,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openTitle(title: Title, siblings: List<Title>) {
         val catalog = model.catalog ?: return
-        historyOf(title)?.let { History.play(this, it); return }
+        historyOf(title)?.let { resumeHistory(it); return }
         if (title.kind == Kind.SERIES && title.url == null) {
             if (supportFragmentManager.findFragmentByTag("series") == null) {
                 SeriesDialog.create(title).show(supportFragmentManager, "series")
@@ -304,6 +304,47 @@ class MainActivity : AppCompatActivity() {
             index, live = title.kind == Kind.LIVE, autoNext = title.kind == Kind.SERIES
         )
         PlayerActivity.start(this, catalog.playlist.id)
+    }
+
+    private fun resumeHistory(entry: HistoryEntry) {
+        if (entry.kind != Kind.SERIES) {
+            History.play(this, entry)
+            return
+        }
+        lifecycleScope.launch {
+            val catalog = model.catalog
+            if (catalog == null || catalog.playlist.id != entry.playlistId) {
+                History.play(this@MainActivity, entry)
+                return@launch
+            }
+            try {
+                val seriesId = entry.item.seriesId.ifEmpty {
+                    model.resolveSeriesId(entry.item.series).orEmpty()
+                }
+                if (seriesId.isEmpty()) {
+                    toast("Could not find the series. Resuming this episode only.")
+                    History.play(this@MainActivity, entry)
+                    return@launch
+                }
+                val episodes = catalog.series(seriesId).seasons.flatMap { it.episodes }
+                val queue = episodes.map {
+                    PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, entry.item.series, seriesId)
+                }
+                val index = queue.indexOfFirst { Downloads.historyKey(it.url) == entry.key }
+                if (index < 0) {
+                    toast("Could not find this episode in the series. Resuming this episode only.")
+                    History.play(this@MainActivity, entry)
+                    return@launch
+                }
+                PlayerQueue.set(queue, index, live = false, autoNext = true)
+                PlayerActivity.start(this@MainActivity, entry.playlistId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toast("Could not load the episode list. Resuming this episode only.")
+                History.play(this@MainActivity, entry)
+            }
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

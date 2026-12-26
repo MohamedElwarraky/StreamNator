@@ -149,7 +149,7 @@ class SeriesDialog : DialogFragment() {
     private fun play(index: Int) {
         val playlistId = model.catalog?.playlist?.id ?: return
         PlayerQueue.set(
-            episodes.map { PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name) },
+            episodes.map { PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name, title.id) },
             index, live = false, autoNext = true
         )
         PlayerActivity.start(requireContext(), playlistId)
