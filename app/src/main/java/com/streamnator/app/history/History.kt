@@ -24,7 +24,7 @@ class HistoryEntry(
 object History {
     val changed = MutableLiveData<Unit>()
 
-    private const val MAX_ENTRIES = 500
+    const val MAX_ENTRIES = 500
     private const val MIN_RESUME_MS = 10_000L
     private lateinit var app: Context
     private val prefs by lazy { app.getSharedPreferences("watch_history", Context.MODE_PRIVATE) }
@@ -38,7 +38,7 @@ object History {
             val o = saved.getJSONObject(i)
             val item = PlayerQueue.Item(
                 o.getString("title"), o.getString("subtitle"), o.getString("image"),
-                o.getString("url"), 0, o.getString("series"), o.optString("seriesId")
+                o.getString("url"), 0, o.getString("series"), o.optString("seriesId"), o.optBoolean("finale")
             )
             val key = o.getString("key")
             entries[key] = HistoryEntry(
@@ -55,8 +55,28 @@ object History {
 
     private fun find(url: String): HistoryEntry? = entries[Downloads.historyKey(url)]
 
-    fun unfinished(playlistId: Long): List<HistoryEntry> = all().filter {
-        it.playlistId == playlistId && it.kind != Kind.LIVE && !it.finished && it.position >= MIN_RESUME_MS
+    /**
+     * Partly watched movies, and for each series the episode watched last.
+     * A series leaves the list once its final episode is finished.
+     */
+    fun continueWatching(playlistId: Long): List<HistoryEntry> = all()
+        .filter { it.playlistId == playlistId && it.kind != Kind.LIVE }
+        .distinctBy { if (it.kind == Kind.SERIES && it.item.series.isNotEmpty()) it.item.series else it.key }
+        .filter {
+            if (it.kind == Kind.SERIES && it.item.series.isNotEmpty()) !(it.finished && it.item.finale)
+            else !it.finished && it.position >= MIN_RESUME_MS
+        }
+
+    /** Removes the entry, or every episode of its series. */
+    fun removeContinued(entry: HistoryEntry) {
+        if (entry.kind != Kind.SERIES || entry.item.series.isEmpty()) {
+            remove(entry.key)
+            return
+        }
+        entries.values.removeAll {
+            it.playlistId == entry.playlistId && it.kind == Kind.SERIES && it.item.series == entry.item.series
+        }
+        save()
     }
 
     fun record(item: PlayerQueue.Item, kind: Kind, playlistId: Long, position: Long, duration: Long) {
@@ -96,6 +116,23 @@ object History {
         PlayerActivity.start(context, entry.playlistId)
     }
 
+    /** Applies what was watched or removed on other devices. */
+    fun sync(updated: List<HistoryEntry>, removed: Set<String>) {
+        var dirty = entries.keys.removeAll(removed)
+        for (entry in updated) {
+            val old = entries[entry.key]
+            // Never older than what is here: an offline viewing is not part of the sync
+            if (old != null && (old.watchedAt > entry.watchedAt || old.watchedAt == entry.watchedAt &&
+                    old.position == entry.position && old.playlistId == entry.playlistId)) continue
+            entries[entry.key] = entry
+            dirty = true
+        }
+        if (entries.size > MAX_ENTRIES) {
+            entries.keys.retainAll(all().take(MAX_ENTRIES).map { it.key }.toSet())
+        }
+        if (dirty) save()
+    }
+
     fun remove(key: String) {
         entries.remove(key)
         save()
@@ -115,7 +152,7 @@ object History {
                     JSONObject().put("key", it.key).put("kind", it.kind.name).put("title", it.item.title)
                         .put("subtitle", it.item.subtitle).put("image", it.item.image.orEmpty())
                         .put("url", it.item.url).put("series", it.item.series).put("seriesId", it.item.seriesId)
-                        .put("playlist", it.playlistId)
+                        .put("finale", it.item.finale).put("playlist", it.playlistId)
                         .put("position", it.position).put("duration", it.duration).put("watched", it.watchedAt)
                 )
             }

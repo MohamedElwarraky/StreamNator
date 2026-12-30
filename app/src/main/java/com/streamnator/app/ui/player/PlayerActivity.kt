@@ -2,8 +2,11 @@ package com.streamnator.app.ui.player
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.widget.SeekBar
@@ -32,12 +35,15 @@ import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
+import com.streamnator.app.sync.Sync
 import com.streamnator.app.ui.main.EntryAdapter
 import com.streamnator.app.ui.main.Kind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-class PlayerActivity : AppCompatActivity() {
+class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
 
     private var player: ExoPlayer? = null
     private var playlistId = -1L
@@ -60,6 +66,14 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var favoriteButton: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var timeView: TextView
+    private lateinit var offlineBadge: View
+    private lateinit var hintView: TextView
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private var swipeFrom = 0f
+    private var swipeSeekFrom = -1L
+    private var swipeSeekTo = -1L
+    private var skipped = 0L
+    private val hideHint = Runnable { hintView.visibility = View.GONE; skipped = 0 }
     private val drawerAdapter = EntryAdapter { closeDrawer(); choose(it) }
 
     private val channels by lazy {
@@ -91,10 +105,24 @@ class PlayerActivity : AppCompatActivity() {
             val playlist = (application as StreamNatorApp).database.playlistDao().getById(playlistId)
             lifecycle.withStarted {
                 createPlayer(playerView, playlist?.userAgent ?: "StreamNator/1.0")
-                if (savedInstanceState == null) choose(index) else play(savedInstanceState.getInt("index"))
+                when {
+                    savedInstanceState != null -> play(savedInstanceState.getInt("index"))
+                    PlayerQueue.resume -> play(index)
+                    else -> choose(index)
+                }
             }
         }
-        onBackPressedDispatcher.addCallback(this) { if (drawerOpen) closeDrawer() else finish() }
+        val television = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+        onBackPressedDispatcher.addCallback(this) {
+            when {
+                drawerOpen -> closeDrawer()
+                // On TV, Back first hides the controls so Left and Right skip again
+                television && controls.visibility == View.VISIBLE && player?.playerError == null ->
+                    setControlsVisible(false)
+                else -> finish()
+            }
+        }
         lifecycleScope.launch {
             while (true) {
                 delay(HISTORY_MS)
@@ -130,9 +158,15 @@ class PlayerActivity : AppCompatActivity() {
         seekBar = findViewById(R.id.player_seek)
         timeView = findViewById(R.id.player_time)
 
+        offlineBadge = findViewById(R.id.player_offline)
+        hintView = findViewById(R.id.player_hint)
+
         findViewById<View>(R.id.btn_back).setOnClickListener { finish() }
-        findViewById<View>(R.id.player_touch).setOnClickListener {
-            if (drawerOpen) closeDrawer() else setControlsVisible(controls.visibility != View.VISIBLE)
+        findViewById<View>(R.id.player_touch).apply {
+            setOnClickListener {
+                if (drawerOpen) closeDrawer() else setControlsVisible(controls.visibility != View.VISIBLE)
+            }
+            setOnTouchListener(PlayerGestures(this@PlayerActivity, this@PlayerActivity))
         }
         playButton.setOnClickListener { togglePlay() }
         favoriteButton.setOnClickListener { toggleFavorite() }
@@ -191,6 +225,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlayerError(error: PlaybackException) {
                 if (playingDownload) { // Missing or damaged file: continue from the internet
                     playingDownload = false
+                    offlineBadge.visibility = View.GONE
+                    showHint("Downloaded file failed, playing online")
                     newPlayer.setMediaItem(MediaItem.fromUri(items[index].url), newPlayer.currentPosition)
                     newPlayer.prepare()
                     return
@@ -244,6 +280,7 @@ class PlayerActivity : AppCompatActivity() {
             // Only movies are matched by title: episode titles are often just "Episode 1"
             val download = if (live) null else Downloads.find(item.url, item.title.takeIf { !autoNext })
             playingDownload = download != null
+            offlineBadge.visibility = if (playingDownload) View.VISIBLE else View.GONE
             val start = if (live) C.TIME_UNSET else position
             current.setMediaItem(MediaItem.fromUri(download ?: Uri.parse(item.url)), start)
             current.prepare()
@@ -355,24 +392,122 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { choose(index + 1); return true }
-                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { choose(index - 1); return true }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlay(); return true }
-                KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.play(); return true }
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); return true }
-            }
-            if (!drawerOpen && event.keyCode in REMOTE_KEYS) {
-                val wasVisible = controls.visibility == View.VISIBLE
-                setControlsVisible(true) // Also restarts the hide timer
-                if (!wasVisible) {
-                    if (!live && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) seekBy(-SKIP_MS)
-                    if (!live && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) seekBy(SKIP_MS)
+            val code = event.keyCode
+            val first = event.repeatCount == 0 // Held keys repeat; only skipping should
+            when (code) {
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (first) choose(index + 1)
                     return true
                 }
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (first) choose(index - 1)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                    if (first) { togglePlay(); setControlsVisible(true) }
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.play(); setControlsVisible(true); return true }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); setControlsVisible(true); return true }
+                KeyEvent.KEYCODE_MEDIA_STOP -> { finish(); return true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+                KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { skip(SKIP_MS); return true }
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+                KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { skip(-SKIP_MS); return true }
+            }
+            if (!drawerOpen && code in REMOTE_KEYS) {
+                val visible = controls.visibility == View.VISIBLE
+                val sideways = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (!live && sideways && (!visible || seekBar.isFocused)) {
+                    skip(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -SKIP_MS else SKIP_MS)
+                    return true
+                }
+                if (!visible) {
+                    if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                        if (first) togglePlay()
+                    }
+                    setControlsVisible(true)
+                    return true
+                }
+                setControlsVisible(true) // Restarts the hide timer
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Skips without opening hidden controls, so the next Left or Right press skips again. */
+    private fun skip(amount: Long) {
+        if (live) return
+        seekBy(amount)
+        if (controls.visibility == View.VISIBLE) {
+            setControlsVisible(true)
+        } else {
+            skipped += amount
+            showHint("${signed(skipped)}  •  ${position(player?.currentPosition ?: 0)}")
+        }
+    }
+
+    private fun showHint(text: String) {
+        hintView.text = text
+        hintView.visibility = View.VISIBLE
+        hintView.removeCallbacks(hideHint)
+        hintView.postDelayed(hideHint, HINT_MS)
+    }
+
+    private fun signed(ms: Long) = (if (ms < 0) "-" else "+") + clock(abs(ms))
+
+    private fun position(ms: Long): String {
+        val duration = player?.duration ?: C.TIME_UNSET
+        return if (duration == C.TIME_UNSET) clock(ms) else getString(R.string.time_format, clock(ms), clock(duration))
+    }
+
+    override fun onSwipeStart(swipe: PlayerGestures.Swipe) {
+        when (swipe) {
+            PlayerGestures.Swipe.SEEK -> {
+                val current = player
+                swipeSeekFrom = if (live || current == null || current.duration == C.TIME_UNSET) -1
+                else current.currentPosition
+                swipeSeekTo = -1
+            }
+            PlayerGestures.Swipe.VOLUME -> swipeFrom = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                .toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            PlayerGestures.Swipe.BRIGHTNESS -> {
+                val own = window.attributes.screenBrightness
+                swipeFrom = if (own >= 0) own
+                else Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
+            }
+        }
+    }
+
+    override fun onSwipe(swipe: PlayerGestures.Swipe, amount: Float) {
+        if (drawerOpen) return
+        val level = (swipeFrom + amount).coerceIn(0f, 1f)
+        when (swipe) {
+            PlayerGestures.Swipe.SEEK -> {
+                val duration = player?.duration ?: return
+                if (swipeSeekFrom < 0 || duration == C.TIME_UNSET) return
+                swipeSeekTo = (swipeSeekFrom + (amount * SWIPE_SEEK_MS).toLong()).coerceIn(0, duration)
+                skipped = 0
+                showHint("${signed(swipeSeekTo - swipeSeekFrom)}  •  ${position(swipeSeekTo)}")
+            }
+            PlayerGestures.Swipe.VOLUME -> {
+                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0)
+                showHint("Volume: ${(level * 100).roundToInt()}%")
+            }
+            PlayerGestures.Swipe.BRIGHTNESS -> {
+                window.attributes = window.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) }
+                showHint("Brightness: ${(level * 100).roundToInt()}%")
+            }
+        }
+    }
+
+    override fun onSwipeEnd(swipe: PlayerGestures.Swipe, cancelled: Boolean) {
+        if (swipe == PlayerGestures.Swipe.SEEK && !cancelled && swipeSeekTo >= 0) {
+            player?.seekTo(swipeSeekTo)
+            showProgress()
+        }
+        swipeSeekTo = -1
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -380,12 +515,13 @@ class PlayerActivity : AppCompatActivity() {
         outState.putInt("index", index)
     }
 
-    override fun onStop() { super.onStop(); saveHistory(); player?.pause() }
+    override fun onStop() { super.onStop(); saveHistory(); player?.pause(); Sync.request() }
 
     override fun onDestroy() {
         resumeDialog?.dismiss()
         controls.removeCallbacks(hideControls)
         controls.removeCallbacks(updateProgress)
+        hintView.removeCallbacks(hideHint)
         player?.release()
         player = null
         super.onDestroy()
@@ -395,6 +531,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val HIDE_MS = 4000L
         private const val HISTORY_MS = 10_000L
         private const val SKIP_MS = 10_000L
+        private const val SWIPE_SEEK_MS = 120_000L // A swipe across the whole screen
+        private const val HINT_MS = 1200L
         private const val SEEK_STEPS = 1000
         private val REMOTE_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP,

@@ -31,6 +31,19 @@ class Storage(context: Context, private val root: Uri) {
         return found
     }
 
+    /** The files directly in the download folder. */
+    fun rootFiles(): List<Entry> = children(rootDocument, "").filter { !it.isDirectory }
+
+    fun readText(uri: Uri): String = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        ?: throw IOException("Could not read the file")
+
+    /** Creates or replaces a file directly in the download folder. */
+    fun writeText(name: String, text: String) {
+        val uri = rootFiles().find { it.name == name }?.uri ?: create(rootDocument, name, false)
+        val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Could not write to the folder")
+        output.bufferedWriter().use { it.write(text) }
+    }
+
     fun find(folder: String, name: String): Entry? {
         var directory = rootDocument
         for (part in folder.split('/')) {

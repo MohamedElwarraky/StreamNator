@@ -30,7 +30,11 @@ import kotlinx.coroutines.launch
 class SeriesDialog : DialogFragment() {
     private lateinit var model: MainViewModel
     private var episodes = emptyList<Episode>()
+    private var seasons = emptyList<Season>()
     private val adapter = EntryAdapter(::play)
+    private lateinit var list: RecyclerView
+    private lateinit var resumeButton: TextView
+    private var scrollToWatched = true
 
     private val title by lazy {
         val args = requireArguments()
@@ -50,17 +54,23 @@ class SeriesDialog : DialogFragment() {
         }
         Downloads.changed.observe(this) { adapter.refreshStatus() }
         Downloads.libraryChanged.observe(this) { adapter.refreshStatus() }
-        History.changed.observe(this) { adapter.update(entries()) }
+        History.changed.observe(this) {
+            adapter.update(entries())
+            showContinue()
+        }
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
-        val list = RecyclerView(requireContext())
+        val root = inflater.inflate(R.layout.dialog_series, container, false)
+        resumeButton = root.findViewById(R.id.series_continue)
+        list = root.findViewById(R.id.series_list)
         list.layoutManager = LinearLayoutManager(context)
         list.itemAnimator = null
         val header = inflater.inflate(R.layout.view_series_header, list, false)
         list.adapter = ConcatAdapter(HeaderAdapter(header), adapter)
+        scrollToWatched = true
         bindHeader(header)
-        return list
+        return root
     }
 
     override fun onStart() {
@@ -94,6 +104,8 @@ class SeriesDialog : DialogFragment() {
         lifecycleScope.launch {
             try {
                 val info = catalog.series(title.id)
+                Downloads.adopt(info.seasons.flatMap { it.episodes }
+                    .mapNotNull { Downloads.of(it, title.name, catalog) })
                 if (info.backdrop != null && info.backdrop != title.image) backdrop.load(info.backdrop)
                 header.findViewById<TextView>(R.id.series_meta).text = info.meta
                 header.findViewById<TextView>(R.id.series_plot).text = info.plot
@@ -103,7 +115,50 @@ class SeriesDialog : DialogFragment() {
                 throw e
             } catch (_: Exception) {
                 status.text = getString(R.string.load_failed)
+                offerSavedEpisode()
             }
+        }
+    }
+
+    /** Without the episode list, the episode watched last can still play (it may be downloaded). */
+    private fun offerSavedEpisode() {
+        val entry = arguments?.getString("history")?.let { History.get(it) } ?: return
+        if (entry.finished) return
+        showButton(entry.item.subtitle) { History.play(requireContext(), entry) }
+    }
+
+    private fun showButton(subtitle: String, action: () -> Unit) {
+        resumeButton.text = getString(R.string.continue_episode, subtitle.substringBefore("  "))
+        resumeButton.setOnClickListener { action() }
+        if (resumeButton.visibility != View.VISIBLE) {
+            resumeButton.visibility = View.VISIBLE
+            resumeButton.post { resumeButton.requestFocus() }
+        }
+    }
+
+    private fun lastWatched(): Episode? = seasons.flatMap { it.episodes }
+        .mapNotNull { episode -> History.get(Downloads.historyKey(episode.url))?.let { episode to it.watchedAt } }
+        .maxByOrNull { it.second }?.first
+
+    /** The episode watched last, or the one after it if that was finished. */
+    private fun continueTarget(): Episode? {
+        val last = lastWatched() ?: return null
+        if (History.get(Downloads.historyKey(last.url))?.finished != true) return last
+        val all = seasons.flatMap { it.episodes }
+        return all.getOrNull(all.indexOf(last) + 1)
+    }
+
+    private fun showContinue() {
+        if (seasons.isEmpty()) return
+        val target = continueTarget()
+        adapter.selected = episodes.indexOf(target ?: lastWatched())
+        if (target == null) {
+            resumeButton.visibility = View.GONE
+            return
+        }
+        showButton(target.subtitle) {
+            val all = seasons.flatMap { it.episodes }
+            start(all, all.indexOf(target), resume = true)
         }
     }
 
@@ -117,14 +172,25 @@ class SeriesDialog : DialogFragment() {
             requireContext(), android.R.layout.simple_spinner_dropdown_item,
             seasons.map { "${it.name} (${it.episodes.size})" }
         )
+        this.seasons = seasons
+        val watched = continueTarget() ?: lastWatched()
+        spinner.setSelection(seasons.indexOfFirst { watched in it.episodes }.coerceAtLeast(0))
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 episodes = seasons[position].episodes
                 adapter.submit(entries())
+                showContinue()
+                if (scrollToWatched) {
+                    scrollToWatched = false
+                    val index = adapter.selected
+                    // Position 0 is the header
+                    if (index > 0) (list.layoutManager as LinearLayoutManager)
+                        .scrollToPositionWithOffset(index + 1, list.height / 3)
+                }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
-        spinner.requestFocus()
+        if (watched == null) spinner.requestFocus()
     }
 
     private fun chooseDownload(seasons: List<Season>, selected: Int) {
@@ -146,11 +212,16 @@ class SeriesDialog : DialogFragment() {
         EntryAdapter.Entry(it.title, details.joinToString("\n"), it.image)
     }
 
-    private fun play(index: Int) {
+    private fun play(index: Int) = start(episodes, index)
+
+    private fun start(queue: List<Episode>, index: Int, resume: Boolean = false) {
         val playlistId = model.catalog?.playlist?.id ?: return
+        val finale = seasons.lastOrNull { it.episodes.isNotEmpty() }?.episodes?.last()
         PlayerQueue.set(
-            episodes.map { PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name, title.id) },
-            index, live = false, autoNext = true
+            queue.map {
+                PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name, title.id, it === finale)
+            },
+            index, live = false, autoNext = true, resume = resume
         )
         PlayerActivity.start(requireContext(), playlistId)
     }
@@ -163,8 +234,10 @@ class SeriesDialog : DialogFragment() {
     }
 
     companion object {
-        fun create(title: Title) = SeriesDialog().apply {
-            arguments = bundleOf("id" to title.id, "name" to title.name, "image" to title.image)
+        fun create(title: Title, historyKey: String? = null) = SeriesDialog().apply {
+            arguments = bundleOf(
+                "id" to title.id, "name" to title.name, "image" to title.image, "history" to historyKey
+            )
         }
     }
 }

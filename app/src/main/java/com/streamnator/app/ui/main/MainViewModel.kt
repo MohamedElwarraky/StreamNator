@@ -13,6 +13,7 @@ import com.streamnator.app.data.db.PlaylistEntity
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.data.repository.PlaylistRepository
 import com.streamnator.app.history.History
+import com.streamnator.app.sync.Sync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +93,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch { History.changed.asFlow().collect { publish() } }
+        viewModelScope.launch {
+            Sync.favoritesChanged.asFlow().collect {
+                catalog?.let { current -> vodFavorites = readFavorites(current.playlist.id) }
+                publish()
+            }
+        }
         viewModelScope.launch {
             combine(app.database.playlistDao().getAll().asFlow(), playlistCheck) { list, _ ->
                 val active = app.prefs.getActivePlaylistId()
@@ -201,10 +208,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun resolveSeriesId(name: String): String? {
-        val current = catalog ?: return null
-        val titles = series ?: current.index(Kind.SERIES).also { series = it }
         val key = Title.normalize(name)
-        return titles.singleOrNull { it.searchKey == key }?.id
+        return seriesTitles().singleOrNull { it.searchKey == key }?.id
+    }
+
+    suspend fun seriesTitle(id: String): Title? = seriesTitles().find { it.id == id }
+
+    private suspend fun seriesTitles(): List<Title> {
+        val current = catalog ?: return emptyList()
+        return series ?: current.index(Kind.SERIES).also { series = it }
     }
 
     /** Viewing history rows always stay in the order they were watched. */
@@ -328,10 +340,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val watched = recent.groupBy { it.kind }.map { (kind, items) ->
             Row("recent:$kind", "Recently Watched", kind, items = items.take(20))
         }
-        val unfinished = catalog?.let { History.unfinished(it.playlist.id) }.orEmpty()
+        val unfinished = catalog?.let { History.continueWatching(it.playlist.id) }.orEmpty()
         val resume = unfinished.groupBy { it.kind }.map { (kind, entries) ->
             Row("continue:$kind", "Continue Watching", kind, items = entries.take(20).map {
-                val episode = if (it.item.series.isEmpty()) "" else it.item.subtitle.substringBefore("  ") + " - "
+                val episode = if (it.item.series.isEmpty() || it.item.subtitle.isEmpty()) ""
+                    else it.item.subtitle.substringBefore("  ") + " - "
                 Title(kind, it.key, episode + it.name, it.item.image, url = it.item.url)
             })
         }
@@ -356,6 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val added = vodFavorites.none { it.key == title.key }
         vodFavorites = if (added) listOf(title) + vodFavorites else vodFavorites.filter { it.key != title.key }
         writeFavorites(playlistId)
+        Sync.favoriteToggled(playlistId, "${title.kind.name.lowercase()}:${title.id}", added)
         publish()
         return added
     }

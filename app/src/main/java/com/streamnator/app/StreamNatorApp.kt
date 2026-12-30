@@ -9,6 +9,7 @@ import com.streamnator.app.data.prefs.PreferencesHelper
 import com.streamnator.app.data.repository.PlaylistRepository
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
+import com.streamnator.app.sync.Sync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ class StreamNatorApp : Application(), ImageLoaderFactory {
         prefs = PreferencesHelper(this)
         Downloads.init(this)
         History.init(this)
+        Sync.init(this)
 
         // Seed default playlist only once
         CoroutineScope(Dispatchers.IO).launch {

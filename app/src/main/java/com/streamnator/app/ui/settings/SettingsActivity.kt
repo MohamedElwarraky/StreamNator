@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.streamnator.app.R
 import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.prefs.PreferencesHelper
+import com.streamnator.app.sync.Sync
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -38,8 +39,25 @@ class SettingsActivity : AppCompatActivity() {
         setupSpinner(bufferSpinner, listOf("Small 15s", "Medium 30s", "Large 60s"), prefs.getBufferSize()) { prefs.setBufferSize(it) }
         setupSpinner(skipSpinner, listOf("5s", "10s", "30s"), prefs.getSkipInterval()) { prefs.setSkipInterval(it) }
 
+        setupSync()
+
         backBtn.setOnClickListener { finish() }
         backBtn.requestFocus()
+    }
+
+    private fun setupSync() {
+        val url = findViewById<EditText>(R.id.sync_url)
+        val user = findViewById<EditText>(R.id.sync_user)
+        val password = findViewById<EditText>(R.id.sync_password)
+        val status = findViewById<TextView>(R.id.sync_status)
+        url.setText(Sync.url)
+        user.setText(Sync.user)
+        password.setText(Sync.password)
+        if (Sync.user.isEmpty()) status.text = "Sync is off"
+        Sync.status.observe(this) { status.text = it }
+        findViewById<View>(R.id.sync_save).setOnClickListener {
+            Sync.save(url.text.toString(), user.text.toString(), password.text.toString())
+        }
     }
 
     private fun setupSpinner(spinner: Spinner, options: List<String>, current: String, onSelect: (String) -> Unit) {

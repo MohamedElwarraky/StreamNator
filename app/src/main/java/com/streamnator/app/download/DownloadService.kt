@@ -127,6 +127,8 @@ class DownloadService : Service() {
     /** Continues a partial file when the server supports it. */
     private fun transfer(item: Download) {
         val storage = Downloads.storage() ?: throw Refused("Choose a download folder")
+        Downloads.claim(storage, item)
+        Downloads.queueChanged()
         if (storage.find(item.folder, item.fileName) != null) return // Already downloaded
         val part = storage.findOrCreate(item.folder, item.partName)
         var start = part.size

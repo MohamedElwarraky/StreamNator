@@ -19,15 +19,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 enum class DownloadState { QUEUED, RUNNING, FAILED }
 
 class Download(
-    val key: String, val title: String, val folder: String, val fileName: String,
+    val key: String, val title: String, val folder: String, fileName: String,
     val url: String, val agent: String
 ) {
+    /** Numbered when the transfer starts if another item already has this name. */
+    @Volatile var fileName = fileName
     @Volatile var state = DownloadState.QUEUED
     @Volatile var done = 0L
     @Volatile var total = -1L
@@ -66,7 +70,8 @@ object Downloads {
         val files: List<Storage.Entry> = emptyList(),
         val byKey: Map<String, Storage.Entry> = emptyMap(),
         val byName: Map<String, Storage.Entry> = emptyMap(),
-        val folders: Set<String> = emptySet()
+        val folders: Set<String> = emptySet(),
+        val keys: Map<Uri, String?> = emptyMap()
     )
 
     /** Queue or progress changed. */
@@ -78,6 +83,9 @@ object Downloads {
 
     private lateinit var app: Context
     private val prefs by lazy { app.getSharedPreferences("downloads", Context.MODE_PRIVATE) }
+    /** Used by earlier versions; the list now lives in the download folder. */
+    private val privateList by lazy { app.getSharedPreferences("download_names", Context.MODE_PRIVATE) }
+    private val namesLock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val scanLock = Mutex()
     @Volatile private var library = Library()
@@ -111,7 +119,14 @@ object Downloads {
         scope.launch {
             scanLock.withLock {
                 library = try {
-                    index(storage()?.files().orEmpty())
+                    val storage = storage()
+                    var all = storage?.files().orEmpty()
+                    if (storage == null) Library()
+                    else {
+                        if (removeTags(storage, all)) all = storage.files()
+                        tryUpdateList { importPrivateList(storage, all) }
+                        index(all, owners(storage))
+                    }
                 } catch (e: Exception) { // Card removed or permission withdrawn
                     Log.w("Downloads", "Scan failed: ${e.javaClass.simpleName}")
                     Library()
@@ -121,13 +136,170 @@ object Downloads {
         }
     }
 
-    private fun index(all: List<Storage.Entry>): Library {
+    /** Renames files saved by older versions, which had the ID in their name. */
+    private fun removeTags(storage: Storage, all: List<Storage.Entry>): Boolean {
+        val taken = all.map { pathOf(it.folder, it.name).lowercase() }.toMutableSet()
+        val queued = queue.map { pathOf(it.folder, it.fileName).lowercase() }.toSet()
+        var renamed = false
+        for (file in all) {
+            val part = if (file.name.endsWith(".part")) ".part" else ""
+            val name = file.name.removeSuffix(".part")
+            val tag = TAG.find(name) ?: continue
+            if (name.substringAfterLast('.', "").lowercase() !in VIDEO_TYPES) continue
+            if (pathOf(file.folder, name).lowercase() in queued) continue
+            val plain = numbered(name.replace(" ${tag.value}", "")).first {
+                val path = pathOf(file.folder, it).lowercase()
+                path !in taken && "$path.part" !in taken
+            }
+            try {
+                storage.rename(file.uri, plain + part)
+            } catch (e: Exception) { // It keeps its old name and still works
+                Log.w("Downloads", "Rename failed: ${e.javaClass.simpleName}")
+                continue
+            }
+            taken.add(pathOf(file.folder, plain + part).lowercase())
+            tryUpdateList { register(storage, mapOf(tag.groupValues[1] to pathOf(file.folder, plain))) }
+            renamed = true
+        }
+        return renamed
+    }
+
+    /** Copies entries from the list an earlier version kept inside the app. */
+    private fun importPrivateList(storage: Storage, all: List<Storage.Entry>) {
+        if (privateList.all.isEmpty()) return
+        val present = all.map { pathOf(it.folder, it.name).lowercase() }.toSet()
+        synchronized(namesLock) {
+            val own = ownList(storage)
+            val moved = privateList.all.filter { (key, path) ->
+                key !in own && (path as String).lowercase() in present
+            }.mapValues { it.value as String }
+            if (moved.isNotEmpty()) register(storage, moved)
+        }
+    }
+
+    /** A folder that can't take the list still shows its videos. */
+    private fun tryUpdateList(update: () -> Unit) {
+        try {
+            update()
+        } catch (e: Exception) {
+            Log.w("Downloads", "List update failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun pathOf(folder: String, name: String) = "$folder/$name".trim('/')
+
+    private fun numbered(name: String): Sequence<String> = sequence {
+        yield(name)
+        var number = 2
+        while (true) yield("${name.substringBeforeLast('.')} (${number++}).${name.substringAfterLast('.')}")
+    }
+
+    private fun listName(): String {
+        val device = prefs.getString("device", null)
+            ?: UUID.randomUUID().toString().take(8).also { prefs.edit().putString("device", it).apply() }
+        return "streamnator-$device.json"
+    }
+
+    /** One list file: key to "folder/name". */
+    private fun parseList(storage: Storage, file: Storage.Entry): Map<String, String> {
+        val items = JSONObject(storage.readText(file.uri)).getJSONObject("items")
+        return items.keys().asSequence().associateWith { items.getString(it) }
+    }
+
+    private fun ownList(storage: Storage): Map<String, String> {
+        val name = listName()
+        val file = storage.rootFiles().find { it.name == name } ?: return emptyMap()
+        return try {
+            parseList(storage, file)
+        } catch (e: JSONException) {
+            emptyMap()
+        }
+    }
+
+    /**
+     * Every device writes its own list in the download folder and reads all of them.
+     * Returns lower-case path to key; this device's entries win.
+     */
+    private fun owners(storage: Storage): Map<String, String> {
+        val name = listName()
+        val owners = HashMap<String, String>()
+        storage.rootFiles().filter { it.name != name && LIST_NAME.matches(it.name) }
+            .sortedBy { it.name }
+            .forEach { file ->
+                try {
+                    parseList(storage, file).forEach { (key, path) -> owners[path.lowercase()] = key }
+                } catch (e: Exception) { // Another device's list may be half copied
+                    Log.w("Downloads", "List skipped: ${e.javaClass.simpleName}")
+                }
+            }
+        ownList(storage).forEach { (key, path) -> owners[path.lowercase()] = key }
+        return owners
+    }
+
+    private fun register(storage: Storage, entries: Map<String, String>) {
+        synchronized(namesLock) {
+            val paths = entries.values.map { it.lowercase() }.toSet()
+            val items = JSONObject()
+            ownList(storage).filterValues { it.lowercase() !in paths }.forEach { (key, path) -> items.put(key, path) }
+            entries.forEach { (key, path) -> items.put(key, path) }
+            storage.writeText(listName(), JSONObject().put("items", items).toString(2))
+        }
+    }
+
+    /** Reserves a file name for [item], numbering it if another item owns it. */
+    fun claim(storage: Storage, item: Download) {
+        synchronized(namesLock) {
+            fun inUse(name: String) =
+                storage.find(item.folder, name) != null || storage.find(item.folder, "$name.part") != null
+
+            val owners = owners(storage)
+            val previous = owners.filterValues { it == item.key }.keys
+                .filter { it.substringBeforeLast('/') == item.folder.lowercase() }
+            // Paths are lower-cased in the map, so compare the candidates the same way
+            numbered(item.fileName).take(100)
+                .find { pathOf(item.folder, it).lowercase() in previous && inUse(it) }
+                ?.let {
+                    item.fileName = it
+                    return
+                }
+            item.fileName = numbered(item.fileName).first {
+                val owner = owners[pathOf(item.folder, it).lowercase()]
+                owner == null || owner == item.key || !inUse(it)
+            }
+            register(storage, mapOf(item.key to pathOf(item.folder, item.fileName)))
+        }
+    }
+
+    /** Records files with no known item, such as ones copied from another device. */
+    fun adopt(items: List<Download>) {
+        scope.launch {
+            try {
+                val storage = storage() ?: return@launch
+                val owners = owners(storage)
+                val present = files.map { pathOf(it.folder, it.name).lowercase() }.toSet()
+                val found = items.filter {
+                    val path = pathOf(it.folder, it.fileName).lowercase()
+                    it.key !in library.byKey && path !in owners && path in present
+                }.associate { it.key to pathOf(it.folder, it.fileName) }
+                if (found.isEmpty()) return@launch
+                register(storage, found)
+                scan()
+            } catch (e: Exception) {
+                Log.w("Downloads", "List update failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun index(all: List<Storage.Entry>, owners: Map<String, String>): Library {
         val videos = all.filter { it.name.substringAfterLast('.', "").lowercase() in VIDEO_TYPES }
             .sortedWith(compareBy({ it.folder }, { sortName(it.name) }))
-        val keyed = videos.mapNotNull { file -> TAG.find(file.name)?.let { it.groupValues[1] to file } }.toMap()
-        val named = videos.filter { TAG.find(it.name) == null }
+        val keys = videos.associate {
+            it.uri to (TAG.find(it.name)?.groupValues?.get(1) ?: owners[pathOf(it.folder, it.name).lowercase()])
+        }
+        val keyed = videos.mapNotNull { file -> keys[file.uri]?.let { it to file } }.toMap()
+        val named = videos.filter { keys[it.uri] == null }
             .associateBy { Title.normalize(it.name.substringBeforeLast('.')) }
-        return Library(videos, keyed, named, videos.map { it.folder }.toSet())
+        return Library(videos, keyed, named, videos.map { it.folder }.toSet(), keys)
     }
 
     /** The downloaded copy. [movieTitle] also matches files that were not saved by this app. */
@@ -143,7 +315,7 @@ object Downloads {
     /** The same for a stream and its downloaded copy, so both share one watch position. */
     fun historyKey(url: String): String =
         if (url.startsWith("http")) keyOf(url)
-        else fileAt(Uri.parse(url))?.let { TAG.find(it.name) }?.groupValues?.get(1) ?: url
+        else library.keys[Uri.parse(url)] ?: url
 
     fun isDownloaded(title: Title, catalog: Catalog?): Boolean = when {
         title.kind == Kind.LIVE || catalog == null -> false
@@ -208,7 +380,7 @@ object Downloads {
         if (extension == "m3u8" || !url.startsWith("http")) return null
         val key = keyOf(url)
         val type = if (extension in VIDEO_TYPES) extension else "mp4"
-        return Download(key, title, folder, "${clean(title)} [$key].$type", url, agent)
+        return Download(key, title, folder, "${clean(title)}.$type", url, agent)
     }
 
     /** @return how many were added; downloaded and queued ones are skipped. */
@@ -239,6 +411,10 @@ object Downloads {
     fun deletePart(item: Download) {
         try {
             val storage = storage() ?: return
+            // A download that never started must not remove another item's partial file
+            if (owners(storage)[pathOf(item.folder, item.fileName).lowercase()] != item.key &&
+                !item.fileName.contains("[${item.key}]")
+            ) return
             storage.find(item.folder, item.partName)?.let { storage.delete(it.uri) }
         } catch (e: Exception) {
             Log.w("Downloads", "Cleanup failed: ${e.javaClass.simpleName}")
@@ -298,6 +474,7 @@ object Downloads {
 
     private val XTREAM = Regex("^https?://([^/]+)/(?:.*/)?(movie|series)/[^/]+/[^/]+/(\\d+)(?:\\.\\w+)?$")
     private val TAG = Regex("\\[((?:movie|series|url)-[0-9a-f-]+)]")
+    private val LIST_NAME = Regex("streamnator-[0-9a-f]+\\.json")
     private val VIDEO_TYPES = setOf("mkv", "mp4", "avi", "ts", "m4v", "mov", "webm", "mpg", "mpeg", "flv", "wmv", "3gp")
 }
 

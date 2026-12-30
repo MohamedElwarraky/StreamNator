@@ -2,6 +2,7 @@ package com.streamnator.app.data.repository
 
 import androidx.lifecycle.LiveData
 import com.streamnator.app.data.db.*
+import com.streamnator.app.sync.Sync
 
 class ChannelRepository(
     private val channelDao: ChannelDao,
@@ -35,6 +36,8 @@ class ChannelRepository(
         } else {
             favoriteDao.insert(FavoriteEntity(channelId = channelId, playlistId = playlistId))
         }
+        channelDao.getById(channelId)?.let { Sync.liveKey(it.url) }
+            ?.let { Sync.favoriteToggled(playlistId, it, existing == null) }
     }
 
     suspend fun addToRecentlyWatched(channelId: Long, playlistId: Long) {

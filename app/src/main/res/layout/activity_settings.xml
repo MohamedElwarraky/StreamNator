@@ -50,5 +50,24 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"/>
         <Spinner android:id="@+id/epg_match_spinner" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginBottom="8dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Sync history and favorites" android:textSize="20sp" android:textColor="@color/red_accent"
+            android:layout_marginTop="16dp" android:layout_marginBottom="4dp"/>
+        <TextView android:text="Enter the same WebDAV account on every device. For Koofr, use an app password."
+            android:textColor="@color/white" android:textSize="14sp"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp"/>
+        <EditText android:id="@+id/sync_url" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="WebDAV address" android:inputType="textUri" android:imeOptions="actionNext"
+            android:textColor="@color/white" android:textColorHint="#80FFFFFF" android:autofillHints="url"/>
+        <EditText android:id="@+id/sync_user" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="Email" android:inputType="textEmailAddress" android:imeOptions="actionNext"
+            android:textColor="@color/white" android:textColorHint="#80FFFFFF" android:autofillHints="emailAddress"/>
+        <EditText android:id="@+id/sync_password" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="App password" android:inputType="textPassword" android:imeOptions="actionDone"
+            android:textColor="@color/white" android:textColorHint="#80FFFFFF" android:autofillHints="password"/>
+        <Button android:id="@+id/sync_save" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Save &amp; sync now" android:layout_marginTop="8dp" android:focusable="true"/>
+        <TextView android:id="@+id/sync_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/white" android:textSize="14sp" android:layout_marginTop="4dp"/>
     </LinearLayout>
 </ScrollView>

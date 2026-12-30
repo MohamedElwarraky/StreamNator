@@ -90,4 +90,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.media:media:1.7.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

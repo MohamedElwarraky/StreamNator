@@ -25,6 +25,7 @@ import com.streamnator.app.download.DownloadUi
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.download.DownloadsActivity
 import com.streamnator.app.history.History
+import com.streamnator.app.sync.Sync
 import com.streamnator.app.history.HistoryActivity
 import com.streamnator.app.history.HistoryEntry
 import com.streamnator.app.ui.epg.EpgGridActivity
@@ -104,6 +105,12 @@ class MainActivity : AppCompatActivity() {
         model.checkPlaylist()
         Downloads.scan()
         Downloads.resume()
+        Sync.request()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Sync.request()
     }
 
     private fun setupTabs() {
@@ -217,8 +224,8 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle(title.name)
                 .setMessage(History.progressText(watched))
-                .setPositiveButton("Resume") { _, _ -> resumeHistory(watched) }
-                .setNegativeButton("Remove from history") { _, _ -> History.remove(watched.key) }
+                .setPositiveButton("Resume") { _, _ -> openHistory(watched) }
+                .setNegativeButton("Remove from history") { _, _ -> History.removeContinued(watched) }
                 .show()
             return
         }
@@ -283,7 +290,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openTitle(title: Title, siblings: List<Title>) {
         val catalog = model.catalog ?: return
-        historyOf(title)?.let { resumeHistory(it); return }
+        historyOf(title)?.let { openHistory(it); return }
         if (title.kind == Kind.SERIES && title.url == null) {
             if (supportFragmentManager.findFragmentByTag("series") == null) {
                 SeriesDialog.create(title).show(supportFragmentManager, "series")
@@ -304,6 +311,32 @@ class MainActivity : AppCompatActivity() {
             index, live = title.kind == Kind.LIVE, autoNext = title.kind == Kind.SERIES
         )
         PlayerActivity.start(this, catalog.playlist.id)
+    }
+
+    /** A series opens its episode list; anything else plays. */
+    private fun openHistory(entry: HistoryEntry) {
+        if (entry.kind != Kind.SERIES || entry.item.series.isEmpty() ||
+            model.catalog?.playlist?.id != entry.playlistId
+        ) {
+            resumeHistory(entry)
+            return
+        }
+        lifecycleScope.launch {
+            val series = try {
+                val id = entry.item.seriesId.ifEmpty { model.resolveSeriesId(entry.item.series).orEmpty() }
+                if (id.isEmpty()) null
+                else model.seriesTitle(id) ?: Title(Kind.SERIES, id, entry.item.series, entry.item.image)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                entry.item.seriesId.takeIf { it.isNotEmpty() }
+                    ?.let { Title(Kind.SERIES, it, entry.item.series, entry.item.image) }
+            }
+            if (series == null) resumeHistory(entry)
+            else if (supportFragmentManager.findFragmentByTag("series") == null) {
+                SeriesDialog.create(series, entry.key).show(supportFragmentManager, "series")
+            }
+        }
     }
 
     private fun resumeHistory(entry: HistoryEntry) {
@@ -328,7 +361,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 val episodes = catalog.series(seriesId).seasons.flatMap { it.episodes }
                 val queue = episodes.map {
-                    PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, entry.item.series, seriesId)
+                    PlayerQueue.Item(
+                        it.title, it.subtitle, it.image, it.url, 0, entry.item.series, seriesId,
+                        it === episodes.last()
+                    )
                 }
                 val index = queue.indexOfFirst { Downloads.historyKey(it.url) == entry.key }
                 if (index < 0) {
