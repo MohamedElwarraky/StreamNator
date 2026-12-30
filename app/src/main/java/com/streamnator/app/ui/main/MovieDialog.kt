@@ -11,6 +11,7 @@ import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.streamnator.app.R
+import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
 import com.streamnator.app.ui.player.PlayerActivity
@@ -42,6 +43,12 @@ class MovieDialog : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
+        val app = requireActivity().application as StreamNatorApp
+        val id = model.catalog?.playlist?.id ?: -1
+        if (app.parental.titleRequiresPin(id, title)) {
+            dismissAllowingStateLoss()
+            return
+        }
         dialog?.window?.setLayout(
             minOf((resources.displayMetrics.widthPixels * 0.94f).toInt(), requireContext().dp(760)),
             WindowManager.LayoutParams.WRAP_CONTENT
@@ -147,7 +154,10 @@ class MovieDialog : DialogFragment() {
         requireActivity().lifecycleScope.launch { model.markWatched(title) }
         val queue = model.movieQueue.takeIf { list -> list.any { it.key == title.key } } ?: listOf(title)
         PlayerQueue.set(
-            queue.map { PlayerQueue.Item(it.name, "", it.image, catalog.streamUrl(it), it.channelId) },
+            queue.map {
+                PlayerQueue.Item(it.name, "", it.image, catalog.streamUrl(it), it.channelId,
+                    providerCategoryId = if (catalog.isXtream) it.categoryId else "")
+            },
             queue.indexOfFirst { it.key == title.key }, live = false, autoNext = false
         )
         PlayerActivity.start(requireContext(), catalog.playlist.id)

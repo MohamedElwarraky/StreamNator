@@ -49,6 +49,15 @@ interface XtreamApi {
     ): List<XtreamStream>
 
     @GET("player_api.php")
+    suspend fun getShortEpg(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("stream_id") streamId: String,
+        @Query("action") action: String = "get_short_epg",
+        @Query("limit") limit: Int = 50
+    ): com.google.gson.JsonObject
+
+    @GET("player_api.php")
     suspend fun getVodCategories(
         @Query("username") username: String,
         @Query("password") password: String,

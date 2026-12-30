@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.streamnator.app.R
+import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
 import com.streamnator.app.ui.player.PlayerActivity
@@ -38,7 +39,8 @@ class SeriesDialog : DialogFragment() {
 
     private val title by lazy {
         val args = requireArguments()
-        Title(Kind.SERIES, args.getString("id")!!, args.getString("name")!!, args.getString("image"))
+        Title(Kind.SERIES, args.getString("id")!!, args.getString("name")!!, args.getString("image"),
+            categoryId = args.getString("category").orEmpty())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +77,12 @@ class SeriesDialog : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
+        val app = requireActivity().application as StreamNatorApp
+        val id = model.catalog?.playlist?.id ?: -1
+        if (app.parental.titleRequiresPin(id, title)) {
+            dismissAllowingStateLoss()
+            return
+        }
         val metrics = resources.displayMetrics
         dialog?.window?.setLayout(
             minOf((metrics.widthPixels * 0.94f).toInt(), requireContext().dp(820)),
@@ -103,7 +111,13 @@ class SeriesDialog : DialogFragment() {
         }
         lifecycleScope.launch {
             try {
+                val evidence = (requireActivity().application as StreamNatorApp).parental.catalog
+                val revision = evidence.seriesRevision()
                 val info = catalog.series(title.id)
+                evidence.registerEpisodes(
+                    catalog.playlist.id, title.id, info.seasons.flatMap { season -> season.episodes.map { it.url } },
+                    revision
+                )
                 Downloads.adopt(info.seasons.flatMap { it.episodes }
                     .mapNotNull { Downloads.of(it, title.name, catalog) })
                 if (info.backdrop != null && info.backdrop != title.image) backdrop.load(info.backdrop)
@@ -219,7 +233,8 @@ class SeriesDialog : DialogFragment() {
         val finale = seasons.lastOrNull { it.episodes.isNotEmpty() }?.episodes?.last()
         PlayerQueue.set(
             queue.map {
-                PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name, title.id, it === finale)
+                PlayerQueue.Item(it.title, it.subtitle, it.image, it.url, 0, title.name, title.id,
+                    it === finale, if (model.catalog?.isXtream == true) title.categoryId else "")
             },
             index, live = false, autoNext = true, resume = resume
         )
@@ -236,7 +251,8 @@ class SeriesDialog : DialogFragment() {
     companion object {
         fun create(title: Title, historyKey: String? = null) = SeriesDialog().apply {
             arguments = bundleOf(
-                "id" to title.id, "name" to title.name, "image" to title.image, "history" to historyKey
+                "id" to title.id, "name" to title.name, "image" to title.image,
+                "category" to title.categoryId, "history" to historyKey
             )
         }
     }

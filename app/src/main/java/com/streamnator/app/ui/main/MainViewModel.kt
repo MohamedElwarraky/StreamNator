@@ -13,6 +13,8 @@ import com.streamnator.app.data.db.PlaylistEntity
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.data.repository.PlaylistRepository
 import com.streamnator.app.history.History
+import com.streamnator.app.parental.ParentalCatalog
+import com.streamnator.app.parental.ParentalSession
 import com.streamnator.app.sync.Sync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +53,7 @@ class Screen(val key: String, val rows: List<Row>, val grid: Row?, val message: 
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as StreamNatorApp
+    private val parental get() = app.parental
     private val channels = with(app.database) {
         ChannelRepository(channelDao(), favoriteDao(), recentlyWatchedDao())
     }
@@ -90,8 +95,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var indexJob: Job? = null
     private var status = "Loading..."
+    private var channelRefreshing = false
+    private var catalogRefreshing = false
+    private var catalogRevision = 0L
+    private val channelRefreshLock = Mutex()
+    private val catalogRefreshLock = Mutex()
 
     init {
+        viewModelScope.launch {
+            parental.changed.asFlow().collect {
+                screen.value = Screen("parental-refresh", emptyList(), null, "")
+                if (parental.locked) buildIndex()
+                if (query.length >= 2) {
+                    searchJob?.cancel()
+                    searchJob = viewModelScope.launch { search() }
+                } else publish()
+            }
+        }
         viewModelScope.launch { History.changed.asFlow().collect { publish() } }
         viewModelScope.launch {
             Sync.favoritesChanged.asFlow().collect {
@@ -118,6 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         app.prefs.setActivePlaylistId(playlist.id)
+        parental.activate(playlist.id)
         val current = Catalog(app, app.database, playlist)
         catalog = current
         publish()
@@ -137,12 +158,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (current.isXtream) {
                 vodFavorites = readFavorites(playlist.id)
-                launch { movieRows = categories(current, Kind.MOVIE); publish() }
-                launch { seriesRows = categories(current, Kind.SERIES); publish() }
+                val revision = catalogRevision
+                launch {
+                    val rows = categories(current, Kind.MOVIE)
+                    if (catalog === current && catalogRevision == revision && !catalogRefreshing) {
+                        movieRows = rows; updateVodCatalog(Kind.MOVIE); publish()
+                    }
+                }
+                launch {
+                    val rows = categories(current, Kind.SERIES)
+                    if (catalog === current && catalogRevision == revision && !catalogRefreshing) {
+                        seriesRows = rows; updateVodCatalog(Kind.SERIES); publish()
+                    }
+                }
                 launch {
                     delay(4000) // Let the first rows load before the large download
                     val network = app.getSystemService(ConnectivityManager::class.java)
-                    if (!network.isActiveNetworkMetered) buildIndex()
+                    if (parental.locked || !network.isActiveNetworkMetered) buildIndex()
                 }
             }
             val stale = System.currentTimeMillis() - playlist.lastUpdated > REFRESH_MS
@@ -151,6 +183,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun reset() {
+        catalogRevision++
         indexJob?.cancel(); indexJob = null
         searchJob?.cancel()
         loads.values.forEach { it.cancel() }
@@ -175,6 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             stored = titles
             storedRows = rows
+            if (!channelRefreshing) updateStoredCatalog(playlist.id, xtream)
             if (titles.isEmpty() && !xtream) status = "This playlist is empty or still loading. Try Refresh in the menu."
             publish()
         }
@@ -192,12 +226,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buildIndex() {
         val current = catalog ?: return
-        if (!current.isXtream || indexJob?.isActive == true || (movies != null && series != null)) return
+        if (catalogRefreshing || !current.isXtream || indexJob?.isActive == true ||
+            (movies != null && series != null)) return
+        val revision = catalogRevision
         indexJob = viewModelScope.launch {
             try {
-                if (movies == null) movies = current.index(Kind.MOVIE)
+                if (movies == null) {
+                    val loaded = current.index(Kind.MOVIE)
+                    if (catalog !== current || catalogRevision != revision || catalogRefreshing) return@launch
+                    movies = loaded
+                }
+                updateVodCatalog(Kind.MOVIE)
                 if (query.length >= 2) search()
-                if (series == null) series = current.index(Kind.SERIES)
+                if (catalog !== current || catalogRevision != revision || catalogRefreshing) return@launch
+                if (series == null) {
+                    val loaded = current.index(Kind.SERIES)
+                    if (catalog !== current || catalogRevision != revision || catalogRefreshing) return@launch
+                    series = loaded
+                }
+                updateVodCatalog(Kind.SERIES)
                 if (query.length >= 2) search()
             } catch (e: CancellationException) {
                 throw e
@@ -216,15 +263,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun seriesTitles(): List<Title> {
         val current = catalog ?: return emptyList()
-        return series ?: current.index(Kind.SERIES).also { series = it }
+        if (catalogRefreshing) return emptyList()
+        series?.let { return it }
+        val revision = catalogRevision
+        val titles = current.index(Kind.SERIES)
+        if (catalog !== current || catalogRevision != revision || catalogRefreshing) return emptyList()
+        series = titles
+        updateVodCatalog(Kind.SERIES)
+        return titles
     }
+
+    private fun updateStoredCatalog(playlistId: Long, xtream: Boolean) {
+        for (kind in Kind.values()) {
+            if (xtream && kind != Kind.LIVE) continue
+            val titles = stored.filter { it.kind == kind }
+            parental.catalog.replace(
+                playlistId, ParentalSession.policyKind(kind),
+                titles.map { it.categoryId }.filter { it.isNotEmpty() }.toSet(),
+                titles.map { ParentalCatalog.Entry(it.id, it.categoryId, it.url) }
+            )
+        }
+        parental.notifyChanged()
+    }
+
+    private fun updateVodCatalog(kind: Kind) {
+        val current = catalog ?: return
+        val titles = if (kind == Kind.MOVIE) movies else series
+        val rows = if (kind == Kind.MOVIE) movieRows else seriesRows
+        if (titles == null || rows.isEmpty()) return
+        parental.catalog.replace(
+            current.playlist.id, ParentalSession.policyKind(kind),
+            rows.map { it.categoryId }.filter { it.isNotEmpty() }.toSet(),
+            titles.map {
+                ParentalCatalog.Entry(it.id, it.categoryId,
+                    if (kind == Kind.MOVIE) current.streamUrl(it) else it.url)
+            }
+        )
+        parental.notifyChanged()
+    }
+
+    private fun allowed(title: Title): Boolean {
+        val current = catalog ?: return false
+        val history = if (title.url != null && title.channelId == 0L) History.get(title.id) else null
+        return if (history != null) !parental.itemRequiresPin(history.playlistId, history.kind, history.item)
+        else !parental.titleRequiresPin(current.playlist.id, title)
+    }
+
+    fun visibleTitles(titles: List<Title>): List<Title> =
+        if (parental.locked) titles.filter(::allowed) else titles
 
     /** Viewing history rows always stay in the order they were watched. */
     fun needsSort(row: Row) = sort != SortOrder.DEFAULT &&
         !row.id.startsWith("recent:") && !row.id.startsWith("continue:")
 
     suspend fun items(row: Row): List<Title> {
-        val list = loadItems(row)
+        val source = loadItems(row)
+        val list = if (parental.locked) source.filter(::allowed) else source
         val order = sort
         val comparator = order.comparator
         if (comparator == null || !needsSort(row)) return list
@@ -286,7 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val sources = listOf(stored, movies.orEmpty(), series.orEmpty())
         val rows = withContext(Dispatchers.Default) {
             val found = sources.flatMap { list ->
-                list.asSequence().filter { text in it.searchKey }.take(MAX_RESULTS).toList()
+                list.asSequence().filter { text in it.searchKey && allowed(it) }.take(MAX_RESULTS).toList()
             }.groupBy { it.kind }
             Kind.values().mapNotNull { kind ->
                 found[kind]?.let { Row("search:$kind", kindLabel(kind), kind, items = it) }
@@ -311,14 +405,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Tab.SERIES -> rowsOf(Kind.SERIES)
     }
 
-    private fun rowsOf(kind: Kind): List<Row> = storedRows.filter { it.kind == kind } + when (kind) {
+    private fun rowsOf(kind: Kind): List<Row> = (storedRows.filter { it.kind == kind } + when (kind) {
         Kind.LIVE -> emptyList()
         Kind.MOVIE -> movieRows
         Kind.SERIES -> seriesRows
+    }).filter { row ->
+        catalog?.let { !parental.categoryRequiresPin(it.playlist.id, row.kind, row.categoryId) } == true
     }
 
     private fun publish() {
         if (query.length >= 2) return // Search results stay until the query is cleared
+        val selected = category
+        val current = catalog
+        if (selected != null && current != null &&
+            parental.categoryRequiresPin(current.playlist.id, selected.kind, selected.categoryId)
+        ) category = null
         category?.let {
             screen.value = Screen("category:${it.id}", emptyList(), it, "")
             return
@@ -337,10 +438,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun personalRows(): List<Row> {
-        val watched = recent.groupBy { it.kind }.map { (kind, items) ->
+        val watched = recent.filter(::allowed).groupBy { it.kind }.map { (kind, items) ->
             Row("recent:$kind", "Recently Watched", kind, items = items.take(20))
         }
         val unfinished = catalog?.let { History.continueWatching(it.playlist.id) }.orEmpty()
+            .filter { !parental.itemRequiresPin(it.playlistId, it.kind, it.item) }
         val resume = unfinished.groupBy { it.kind }.map { (kind, entries) ->
             Row("continue:$kind", "Continue Watching", kind, items = entries.take(20).map {
                 val episode = if (it.item.series.isEmpty() || it.item.subtitle.isEmpty()) ""
@@ -352,7 +454,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun favoriteRows(): List<Row> =
-        (storedFavorites + vodFavorites).groupBy { it.kind }.toSortedMap().map { (kind, items) ->
+        (storedFavorites + vodFavorites).filter(::allowed).groupBy { it.kind }.toSortedMap().map { (kind, items) ->
             Row("favorites:$kind", "Favorite ${kindLabel(kind)}", kind, items = items)
         }
 
@@ -405,27 +507,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Reloads channels, categories and the search index. */
-    suspend fun refresh(): Boolean {
-        val current = catalog ?: return false
-        indexJob?.cancel(); indexJob = null
-        movies = null; series = null
-        loads.values.forEach { it.cancel() }
-        loads.clear()
-        withContext(Dispatchers.IO) { current.clearCache() }
-        val ok = refreshChannels(current.playlist)
-        if (current.isXtream && catalog === current) {
-            movieRows = categories(current, Kind.MOVIE)
-            seriesRows = categories(current, Kind.SERIES)
-            publish()
+    suspend fun refresh(): Boolean = catalogRefreshLock.withLock {
+        val current = catalog ?: return@withLock false
+        catalogRevision++
+        val revision = catalogRevision
+        catalogRefreshing = true
+        try {
+            indexJob?.cancel(); indexJob = null
+            movies = null; series = null
+            if (current.isXtream) {
+                for (kind in listOf(Kind.MOVIE, Kind.SERIES)) {
+                    parental.catalog.replace(current.playlist.id, ParentalSession.policyKind(kind), emptySet(), emptyList())
+                }
+                parental.notifyChanged()
+            }
+            loads.values.forEach { it.cancel() }
+            loads.clear()
+            withContext(Dispatchers.IO) { current.clearCache() }
+            val ok = refreshChannels(current.playlist)
+            if (current.isXtream && catalog === current) {
+                val newMovieRows = categories(current, Kind.MOVIE)
+                val newSeriesRows = categories(current, Kind.SERIES)
+                if (catalog === current && catalogRevision == revision) {
+                    movieRows = newMovieRows
+                    seriesRows = newSeriesRows
+                    publish()
+                }
+            }
+            return@withLock ok
+        } finally {
+            catalogRefreshing = false
             buildIndex()
         }
-        return ok
     }
 
     /** Refreshing recreates channel rows, which deletes their favorites, so restore them by URL. */
-    private suspend fun refreshChannels(playlist: PlaylistEntity): Boolean {
-        val favorites = channels.getFavorites(playlist.id).asFlow().first().map { it.url }.toSet()
-        return try {
+    private suspend fun refreshChannels(playlist: PlaylistEntity): Boolean = channelRefreshLock.withLock {
+        channelRefreshing = true
+        val current = catalog
+        if (current?.playlist?.id == playlist.id) {
+            for (kind in Kind.values()) {
+                if (current.isXtream && kind != Kind.LIVE) continue
+                parental.catalog.replace(playlist.id, ParentalSession.policyKind(kind), emptySet(), emptyList())
+            }
+            parental.notifyChanged()
+        }
+        var completed = false
+        try {
+            val favorites = channels.getFavorites(playlist.id).asFlow().first().map { it.url }.toSet()
             playlistRepository.refreshPlaylist(playlist)
             if (favorites.isNotEmpty()) {
                 channels.getChannelsByPlaylist(playlist.id).asFlow().first()
@@ -433,12 +562,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .distinctBy { it.url }
                     .forEach { channels.toggleFavorite(it.id, playlist.id) }
             }
+            completed = true
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logFailure("refresh", e)
             false
+        } finally {
+            channelRefreshing = false
+            if (completed && catalog?.playlist?.id == playlist.id) {
+                val latest = app.database.channelDao().getByPlaylistNow(playlist.id)
+                stored = latest.map { Title.from(it, current?.isXtream == true) }
+                updateStoredCatalog(playlist.id, current?.isXtream == true)
+            }
         }
     }
 

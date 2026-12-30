@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.streamnator.app.R
+import com.streamnator.app.parental.ParentalPrompt
 import com.streamnator.app.ui.main.EntryAdapter
 
 /** Everything watched, newest first, with the time it was watched and where it stopped. */
@@ -17,6 +18,10 @@ class HistoryActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ParentalPrompt.protectScreen(this) { initialize() }
+    }
+
+    private fun initialize() {
         setContentView(R.layout.activity_history)
         findViewById<View>(R.id.btn_back).setOnClickListener { finish() }
         findViewById<View>(R.id.history_clear).setOnClickListener { confirmClear() }

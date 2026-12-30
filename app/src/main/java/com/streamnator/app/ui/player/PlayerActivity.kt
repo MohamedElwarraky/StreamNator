@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -28,6 +29,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TrackSelectionDialogBuilder
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.streamnator.app.R
@@ -35,6 +37,7 @@ import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
+import com.streamnator.app.parental.ParentalPrompt
 import com.streamnator.app.sync.Sync
 import com.streamnator.app.ui.main.EntryAdapter
 import com.streamnator.app.ui.main.Kind
@@ -91,14 +94,50 @@ class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readRequest()
+        if (savedInstanceState != null) index = savedInstanceState.getInt("index", index)
+        val selected = items.getOrNull(index)
+        if (selected == null) {
+            finish()
+            return
+        }
+        val app = application as StreamNatorApp
+        val active = app.prefs.getActivePlaylistId()
+        if (active > 0) app.parental.activate(active)
+        val session = app.parental
+        val kind = if (live) Kind.LIVE else if (autoNext) Kind.SERIES else Kind.MOVIE
+        if (session.itemRequiresPin(playlistId, kind, selected)) {
+            ParentalPrompt.unlock(this) { allowed ->
+                if (allowed) initializePlayer(savedInstanceState) else finish()
+            }
+        } else initializePlayer(savedInstanceState)
+    }
+
+    private fun initializePlayer(savedInstanceState: Bundle?) {
+        val session = (application as StreamNatorApp).parental
+        val kind = if (live) Kind.LIVE else if (autoNext) Kind.SERIES else Kind.MOVIE
+        val selected = index
+        val allowed = items.withIndex().filter { !session.itemRequiresPin(playlistId, kind, it.value) }
+        val position = allowed.indexOfFirst { it.index == selected }
+        if (position < 0) {
+            finish()
+            return
+        }
+        items = allowed.map { it.value }
+        index = position
+        PlayerQueue.set(items, index, live, autoNext, PlayerQueue.resume)
         setContentView(R.layout.activity_player)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        readRequest()
         bindViews()
+        session.changed.observe(this) {
+            if (session.locked && items.any { item -> session.itemRequiresPin(playlistId, kind, item) }) {
+                finish()
+            }
+        }
 
         val playerView = findViewById<PlayerView>(R.id.player_view)
         lifecycleScope.launch {
@@ -106,7 +145,7 @@ class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
             lifecycle.withStarted {
                 createPlayer(playerView, playlist?.userAgent ?: "StreamNator/1.0")
                 when {
-                    savedInstanceState != null -> play(savedInstanceState.getInt("index"))
+                    savedInstanceState != null -> play(index)
                     PlayerQueue.resume -> play(index)
                     else -> choose(index)
                 }
@@ -162,6 +201,7 @@ class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
         hintView = findViewById(R.id.player_hint)
 
         findViewById<View>(R.id.btn_back).setOnClickListener { finish() }
+        findViewById<View>(R.id.btn_playback_options).setOnClickListener { showPlaybackOptions() }
         findViewById<View>(R.id.player_touch).apply {
             setOnClickListener {
                 if (drawerOpen) closeDrawer() else setControlsVisible(controls.visibility != View.VISIBLE)
@@ -198,6 +238,52 @@ class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
             visibility = if (visible) View.VISIBLE else View.GONE
             setOnClickListener { action() }
         }
+    }
+
+    private fun showPlaybackOptions() {
+        controls.removeCallbacks(hideControls)
+        val options = arrayOf(
+            getString(R.string.audio_tracks), getString(R.string.subtitle_tracks),
+            getString(R.string.playback_speed)
+        )
+        AlertDialog.Builder(this).setTitle(R.string.playback_options)
+            .setItems(options) { _, selected ->
+                when (selected) {
+                    0 -> showTracks(C.TRACK_TYPE_AUDIO, R.string.audio_tracks)
+                    1 -> showTracks(C.TRACK_TYPE_TEXT, R.string.subtitle_tracks)
+                    2 -> showSpeed()
+                }
+            }
+            .setOnCancelListener { setControlsVisible(true) }
+            .show()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun showTracks(type: Int, title: Int) {
+        val current = player
+        if (current == null || current.currentTracks.groups.none { it.type == type && it.isSupported }) {
+            Toast.makeText(this, R.string.tracks_unavailable, Toast.LENGTH_SHORT).show()
+            setControlsVisible(true)
+            return
+        }
+        TrackSelectionDialogBuilder(this, getString(title), current, type).build().apply {
+            setOnDismissListener { setControlsVisible(true) }
+            show()
+        }
+    }
+
+    private fun showSpeed() {
+        val current = player ?: run { setControlsVisible(true); return }
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val labels = arrayOf("0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×")
+        val selected = speeds.indexOfFirst { it == current.playbackParameters.speed }
+        AlertDialog.Builder(this).setTitle(R.string.playback_speed)
+            .setSingleChoiceItems(labels, selected) { dialog, choice ->
+                current.setPlaybackSpeed(speeds[choice])
+                dialog.dismiss()
+            }
+            .setOnDismissListener { setControlsVisible(true) }
+            .show()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -519,9 +605,11 @@ class PlayerActivity : AppCompatActivity(), PlayerGestures.Listener {
 
     override fun onDestroy() {
         resumeDialog?.dismiss()
-        controls.removeCallbacks(hideControls)
-        controls.removeCallbacks(updateProgress)
-        hintView.removeCallbacks(hideHint)
+        if (::controls.isInitialized) {
+            controls.removeCallbacks(hideControls)
+            controls.removeCallbacks(updateProgress)
+        }
+        if (::hintView.isInitialized) hintView.removeCallbacks(hideHint)
         player?.release()
         player = null
         super.onDestroy()

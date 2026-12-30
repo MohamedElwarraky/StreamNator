@@ -38,7 +38,8 @@ object History {
             val o = saved.getJSONObject(i)
             val item = PlayerQueue.Item(
                 o.getString("title"), o.getString("subtitle"), o.getString("image"),
-                o.getString("url"), 0, o.getString("series"), o.optString("seriesId"), o.optBoolean("finale")
+                o.getString("url"), 0, o.getString("series"), o.optString("seriesId"), o.optBoolean("finale"),
+                o.optString("providerCategoryId")
             )
             val key = o.getString("key")
             entries[key] = HistoryEntry(
@@ -123,7 +124,8 @@ object History {
             val old = entries[entry.key]
             // Never older than what is here: an offline viewing is not part of the sync
             if (old != null && (old.watchedAt > entry.watchedAt || old.watchedAt == entry.watchedAt &&
-                    old.position == entry.position && old.playlistId == entry.playlistId)) continue
+                    old.position == entry.position && old.playlistId == entry.playlistId &&
+                    old.item.providerCategoryId == entry.item.providerCategoryId)) continue
             entries[entry.key] = entry
             dirty = true
         }
@@ -152,7 +154,8 @@ object History {
                     JSONObject().put("key", it.key).put("kind", it.kind.name).put("title", it.item.title)
                         .put("subtitle", it.item.subtitle).put("image", it.item.image.orEmpty())
                         .put("url", it.item.url).put("series", it.item.series).put("seriesId", it.item.seriesId)
-                        .put("finale", it.item.finale).put("playlist", it.playlistId)
+                        .put("finale", it.item.finale).put("providerCategoryId", it.item.providerCategoryId)
+                        .put("playlist", it.playlistId)
                         .put("position", it.position).put("duration", it.duration).put("watched", it.watchedAt)
                 )
             }

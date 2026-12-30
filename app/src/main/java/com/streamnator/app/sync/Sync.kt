@@ -2,6 +2,7 @@ package com.streamnator.app.sync
 
 import android.content.Context
 import android.text.format.DateFormat
+import android.util.AtomicFile
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.asFlow
 import com.google.gson.JsonObject
@@ -96,6 +97,10 @@ object Sync {
             val accounts = app.database.playlistDao().getAllNow()
                 .filter { it.type == "xtream" && !it.xtreamHost.isNullOrBlank() }
                 .groupBy { SyncState.accountKey(it.xtreamHost!!.trimEnd('/'), it.xtreamUser.orEmpty()) }
+            if (accounts.isEmpty() || accounts.keys.all { it == null }) {
+                status.value = "Sync needs a valid Xtream account"
+                return
+            }
             var error = ""
             for ((account, playlists) in accounts) {
                 if (account == null) continue
@@ -133,12 +138,17 @@ object Sync {
         val starred = favoriteDao.getFavoritesWithChannels(playlist.id).asFlow().first()
             .mapNotNull { channel -> liveKey(channel.url)?.let { it to channel } }.toMap()
 
+        val allIds = app.database.playlistDao().getAllNow().map { it.id }.toSet()
         // No suspension until the history is saved, so nothing can change in between
-        val file = File(app.filesDir, "sync_state.$account.json")
-        val state = SyncState.load(file.takeIf { it.isFile }?.readText())
+        val file = AtomicFile(File(app.filesDir, "sync_state.$account.json"))
+        val saved = try {
+            file.openRead().bufferedReader().use { it.readText() }
+        } catch (_: java.io.FileNotFoundException) {
+            null
+        }
+        val state = SyncState.load(saved)
         val entries = History.all()
         // Entries of a playlist that was removed and added again still count as present
-        val allIds = app.database.playlistDao().getAllNow().map { it.id }.toSet()
         val synced = SyncState.held(state, false)
         val local = entries.filter { it.playlistId in ids || it.playlistId !in allIds }
             .mapNotNull { entry -> record(entry)?.let { (key, value) -> Triple(key, value, entry) } }
@@ -173,7 +183,14 @@ object Sync {
         SyncState.setHeld(state, false, saveHistory(state, playlist, ids, local, channels))
         val (held, add, remove) = saveFavorites(state, playlist.id, vod, channels, starred.keys)
         SyncState.setHeld(state, true, held)
-        file.writeText(state.toString())
+        val output = file.startWrite()
+        try {
+            output.write(state.toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+        } catch (e: IOException) {
+            file.failWrite(output)
+            throw e
+        }
         // These removals are part of the saved state now. One made while the favorites
         // were being read is still listed in them, so it waits for the next sync.
         val applied = pending.filter { it !in favorites }.map { prefix + it }.toSet()
@@ -189,7 +206,7 @@ object Sync {
     }
 
     /** One history entry in the shared format, without its credentialed URL. */
-    private fun record(entry: HistoryEntry): Pair<String, JsonObject>? {
+    internal fun record(entry: HistoryEntry): Pair<String, JsonObject>? {
         val item = entry.item
         if (!item.url.startsWith("http")) return null
         val id = streamId(item.url) ?: return null
@@ -204,6 +221,7 @@ object Sync {
         put("ext", item.url.substringBefore('?').substringAfterLast('/').substringAfter('.', ""))
         put("series", item.series)
         put("series_id", item.seriesId)
+        put("provider_cat", item.providerCategoryId)
         if (item.finale) record.addProperty("finale", true)
         record.addProperty("position", entry.position)
         record.addProperty("duration", entry.duration)
@@ -243,7 +261,8 @@ object Sync {
             val item = PlayerQueue.Item(
                 text("title"), text("subtitle").ifEmpty { if (season.isEmpty()) "" else "S$season" },
                 text("image"), url, 0, text("series"), text("series_id"),
-                record.get("finale")?.asBoolean == true
+                record.get("finale")?.asBoolean == true,
+                text("provider_cat").ifEmpty { current?.item?.providerCategoryId.orEmpty() }
             )
             val entryKey = current?.key ?: Downloads.historyKey(url)
             old.filter { it.playlistId !in ids && it.key != entryKey }.forEach { remove.add(it.key) }

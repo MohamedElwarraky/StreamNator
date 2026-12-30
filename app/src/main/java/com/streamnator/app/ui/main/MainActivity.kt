@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.streamnator.app.R
+import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.download.DownloadUi
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.download.DownloadsActivity
@@ -28,11 +29,13 @@ import com.streamnator.app.history.History
 import com.streamnator.app.sync.Sync
 import com.streamnator.app.history.HistoryActivity
 import com.streamnator.app.history.HistoryEntry
+import com.streamnator.app.parental.ParentalPrompt
 import com.streamnator.app.ui.epg.EpgGridActivity
 import com.streamnator.app.ui.home.HomeActivity
 import com.streamnator.app.ui.player.PlayerActivity
 import com.streamnator.app.ui.player.PlayerQueue
 import com.streamnator.app.ui.settings.SettingsActivity
+import com.streamnator.app.update.UpdateUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -40,6 +43,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     val downloads = DownloadUi(this)
+    private val updates = UpdateUi(this)
     private lateinit var model: MainViewModel
     private lateinit var rowList: RecyclerView
     private lateinit var grid: RecyclerView
@@ -51,10 +55,14 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableMapOf<Tab, TextView>()
     private var shownKey: String? = null
     private var gridJob: Job? = null
+    private var activeDialog: AlertDialog? = null
+    private var rowsSuppressed = false
+    private var renderGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        if (savedInstanceState == null) updates.checkAutomatically()
         model = ViewModelProvider(this)[MainViewModel::class.java]
         rowList = findViewById(R.id.main_rows)
         grid = findViewById(R.id.main_grid)
@@ -89,6 +97,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.main_menu).setOnClickListener { showMenu(it) }
         onBackPressedDispatcher.addCallback(this) { if (!model.back()) finish() }
         model.screen.observe(this) { show(it) }
+        (application as StreamNatorApp).parental.changed.observe(this) {
+            if ((application as StreamNatorApp).parental.locked) {
+                gridJob?.cancel()
+                activeDialog?.dismiss()
+                activeDialog = null
+                rowsSuppressed = true
+                renderGeneration++
+                rowList.visibility = View.GONE
+                grid.visibility = View.GONE
+                rowAdapter.submitList(emptyList())
+                gridAdapter.submit(emptyList())
+                (supportFragmentManager.findFragmentByTag("movie") as? MovieDialog)?.dismissAllowingStateLoss()
+                (supportFragmentManager.findFragmentByTag("series") as? SeriesDialog)?.dismissAllowingStateLoss()
+            }
+        }
         History.changed.observe(this) {
             rowAdapter.refreshBadges()
             gridAdapter.refreshBadges()
@@ -102,6 +125,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        val app = application as StreamNatorApp
+        val active = app.prefs.getActivePlaylistId()
+        if (active > 0) app.parental.activate(active)
         model.checkPlaylist()
         Downloads.scan()
         Downloads.resume()
@@ -125,6 +151,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun show(screen: Screen) {
+        val generation = ++renderGeneration
         val changed = screen.key != shownKey
         shownKey = screen.key
         tabs.forEach { (tab, view) -> view.isSelected = tab == model.tab }
@@ -132,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         if (model.query.isEmpty() && search.text.isNotEmpty()) search.setText("")
 
         val category = screen.grid
-        rowList.visibility = if (category == null) View.VISIBLE else View.GONE
+        rowList.visibility = if (category == null && !rowsSuppressed) View.VISIBLE else View.GONE
         grid.visibility = if (category == null) View.GONE else View.VISIBLE
         if (category != null) {
             if (changed) showGrid(category)
@@ -140,7 +167,13 @@ class MainActivity : AppCompatActivity() {
         }
         gridJob?.cancel()
         message.text = screen.message
-        rowAdapter.submitList(screen.rows) { if (changed) rowList.scrollToPosition(0) }
+        rowAdapter.submitList(screen.rows) {
+            if (generation == renderGeneration) {
+                rowsSuppressed = false
+                rowList.visibility = View.VISIBLE
+                if (changed) rowList.scrollToPosition(0)
+            }
+        }
     }
 
     private fun showGrid(row: Row) {
@@ -168,7 +201,7 @@ class MainActivity : AppCompatActivity() {
         val rows = model.filterRows()
         val names = listOf(getString(R.string.all_categories)) +
             rows.map { "${it.name}  ·  ${MainViewModel.kindLabel(it.kind)}" }
-        AlertDialog.Builder(this)
+        activeDialog = AlertDialog.Builder(this)
             .setTitle(R.string.categories)
             .setItems(names.toTypedArray()) { _, index -> model.selectCategory(rows.getOrNull(index - 1)) }
             .show()
@@ -176,7 +209,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSort() {
         val orders = SortOrder.values()
-        AlertDialog.Builder(this)
+        activeDialog = AlertDialog.Builder(this)
             .setTitle(R.string.sort)
             .setSingleChoiceItems(orders.map { it.label }.toTypedArray(), model.sort.ordinal) { dialog, index ->
                 dialog.dismiss()
@@ -220,8 +253,15 @@ class MainActivity : AppCompatActivity() {
     private fun showActions(title: Title) {
         val catalog = model.catalog ?: return
         val watched = historyOf(title)
+        val parental = (application as StreamNatorApp).parental
+        val blocked = if (watched != null) parental.itemRequiresPin(watched.playlistId, watched.kind, watched.item)
+            else parental.titleRequiresPin(catalog.playlist.id, title)
+        if (blocked) {
+            ParentalPrompt.unlock(this) { if (it) showActions(title) }
+            return
+        }
         if (watched != null) {
-            AlertDialog.Builder(this)
+            activeDialog = AlertDialog.Builder(this)
                 .setTitle(title.name)
                 .setMessage(History.progressText(watched))
                 .setPositiveButton("Resume") { _, _ -> openHistory(watched) }
@@ -241,7 +281,7 @@ class MainActivity : AppCompatActivity() {
             item != null && Downloads.find(item.url) != null -> "Delete download"
             else -> "Download"
         }
-        AlertDialog.Builder(this)
+        activeDialog = AlertDialog.Builder(this)
             .setTitle(title.name)
             .setItems(arrayOf(label, "Add to or remove from Favorites")) { _, index ->
                 when {
@@ -271,6 +311,12 @@ class MainActivity : AppCompatActivity() {
     private fun downloadRow(row: Row) {
         val catalog = model.catalog ?: return
         if (row.kind != Kind.MOVIE) return
+        if ((application as StreamNatorApp).parental.categoryRequiresPin(
+                catalog.playlist.id, row.kind, row.categoryId
+            )) {
+            ParentalPrompt.unlock(this) { if (it) downloadRow(row) }
+            return
+        }
         lifecycleScope.launch {
             try {
                 downloads.confirmDownload(row.name, model.items(row).mapNotNull { Downloads.of(it, catalog) })
@@ -290,7 +336,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openTitle(title: Title, siblings: List<Title>) {
         val catalog = model.catalog ?: return
-        historyOf(title)?.let { openHistory(it); return }
+        val watched = historyOf(title)
+        val parental = (application as StreamNatorApp).parental
+        val blocked = if (watched != null) parental.itemRequiresPin(watched.playlistId, watched.kind, watched.item)
+            else parental.titleRequiresPin(catalog.playlist.id, title)
+        if (blocked) {
+            ParentalPrompt.unlock(this) { if (it) openTitle(title, siblings) }
+            return
+        }
+        watched?.let { openHistory(it); return }
         if (title.kind == Kind.SERIES && title.url == null) {
             if (supportFragmentManager.findFragmentByTag("series") == null) {
                 SeriesDialog.create(title).show(supportFragmentManager, "series")
@@ -325,12 +379,17 @@ class MainActivity : AppCompatActivity() {
             val series = try {
                 val id = entry.item.seriesId.ifEmpty { model.resolveSeriesId(entry.item.series).orEmpty() }
                 if (id.isEmpty()) null
-                else model.seriesTitle(id) ?: Title(Kind.SERIES, id, entry.item.series, entry.item.image)
+                else model.seriesTitle(id) ?: Title(Kind.SERIES, id, entry.item.series, entry.item.image,
+                    categoryId = entry.item.providerCategoryId)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 entry.item.seriesId.takeIf { it.isNotEmpty() }
-                    ?.let { Title(Kind.SERIES, it, entry.item.series, entry.item.image) }
+                    ?.let { Title(Kind.SERIES, it, entry.item.series, entry.item.image,
+                        categoryId = entry.item.providerCategoryId) }
+            }
+            if ((application as StreamNatorApp).parental.itemRequiresPin(entry.playlistId, entry.kind, entry.item)) {
+                return@launch
             }
             if (series == null) resumeHistory(entry)
             else if (supportFragmentManager.findFragmentByTag("series") == null) {
@@ -359,11 +418,14 @@ class MainActivity : AppCompatActivity() {
                     History.play(this@MainActivity, entry)
                     return@launch
                 }
+                val evidence = (application as StreamNatorApp).parental.catalog
+                val revision = evidence.seriesRevision()
                 val episodes = catalog.series(seriesId).seasons.flatMap { it.episodes }
+                evidence.registerEpisodes(catalog.playlist.id, seriesId, episodes.map { it.url }, revision)
                 val queue = episodes.map {
                     PlayerQueue.Item(
                         it.title, it.subtitle, it.image, it.url, 0, entry.item.series, seriesId,
-                        it === episodes.last()
+                        it === episodes.last(), entry.item.providerCategoryId
                     )
                 }
                 val index = queue.indexOfFirst { Downloads.historyKey(it.url) == entry.key }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">StreamNator</string>
+    <string name="app_name">NovaIPTV</string>
     <string name="add_playlist">Add Playlist</string>
     <string name="settings">Settings</string>
     <string name="search_hint">Search channels, movies, series</string>
@@ -21,6 +21,11 @@
     <string name="forward">Forward 10 seconds</string>
     <string name="next">Next</string>
     <string name="list">Show list</string>
+    <string name="playback_options">Playback options</string>
+    <string name="audio_tracks">Audio tracks</string>
+    <string name="subtitle_tracks">Subtitles</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="tracks_unavailable">No supported tracks are available yet.</string>
     <string name="downloads">Downloads</string>
     <string name="download">Download</string>
     <string name="downloaded">Downloaded</string>
@@ -36,4 +41,32 @@
     <string name="not_provided">Not provided by the server</string>
     <string name="details_failed">Could not load the details. You can still play the movie.</string>
     <string name="sort">Sort</string>
+    <string name="guide_title">TV Guide</string>
+    <string name="guide_refresh">Refresh</string>
+    <string name="guide_sources">Sources</string>
+    <string name="guide_add_source">Add XMLTV source</string>
+    <string name="guide_remove_source">Remove source: %1$s</string>
+    <string name="guide_source_url">XMLTV URL</string>
+    <string name="guide_invalid_url">Enter a valid HTTP or HTTPS URL.</string>
+    <string name="guide_source_failed">Could not update the guide source.</string>
+    <string name="guide_no_sources">No XMLTV sources configured.</string>
+    <string name="guide_provider_channels">Provider channels</string>
+    <string name="guide_now_next">Now &amp; next</string>
+    <string name="guide_overview_page">Channels %1$d–%2$d of %3$d</string>
+    <string name="guide_overview_partial">Channels %1$d–%2$d of %3$d · Some schedules could not be loaded</string>
+    <string name="guide_current">Now: %1$s</string>
+    <string name="guide_next">Next: %1$s</string>
+    <string name="guide_not_available">Not available</string>
+    <string name="guide_xmltv">Show XMLTV programmes</string>
+    <string name="guide_no_provider">Select an Xtream playlist with loaded channels first.</string>
+    <string name="guide_channel_filter">Search channels</string>
+    <string name="guide_provider_failed">Could not load the provider schedule.</string>
+    <string name="guide_empty">No current or upcoming programmes.</string>
+    <string name="guide_load_failed">Could not load one or more guide sources.</string>
+    <string name="guide_reminder_title">Programme reminder</string>
+    <string name="guide_remind">Remind me when this starts (while app is open)</string>
+    <string name="guide_cancel_reminder">Cancel reminder</string>
+    <string name="guide_reminder_set">Reminder set for this app session.</string>
+    <string name="guide_reminder_cancelled">Reminder cancelled.</string>
+    <string name="guide_program_started">This programme has already started.</string>
 </resources>

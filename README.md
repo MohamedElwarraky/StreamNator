@@ -1,6 +1,8 @@
-# StreamNator — IPTV Player for Android TV
+# NovaIPTV — IPTV Player for Android TV
 
-**StreamNator** is a native Android TV application for watching IPTV streams. It supports M3U playlist import, Xtream Codes API login, EPG program guides, VOD libraries, and D-pad optimized navigation — all designed for the big screen.
+**NovaIPTV** is a native Android TV application for watching IPTV streams. It supports M3U playlist import, Xtream Codes API login, EPG program guides, VOD libraries, and D-pad optimized navigation — all designed for the big screen.
+
+The Android application ID and existing StreamNator storage and sync paths remain unchanged to preserve upgrades and user data.
 
 ---
 
@@ -110,6 +112,26 @@ cd streamnator
 ```
 
 Or open the project in Android Studio and click **Run**.
+
+### Koofr app updates
+
+Save the Koofr WebDAV details in Settings and use **Check Koofr updates**.
+Startup checks can be switched off there. The app verifies the downloaded APK
+and opens Android's installer; Android asks for permission and confirmation.
+An update must use the installed app's signing key, the same application ID,
+and a higher `versionCode`. The updater must itself be installed once first.
+
+To build a signed release with an existing key, set these environment variables
+privately before running `.\gradlew.bat -PomitDefaultXtream=true assembleRelease`:
+`NOVAIPTV_SIGNING_STORE`, `NOVAIPTV_SIGNING_STORE_PASSWORD`,
+`NOVAIPTV_SIGNING_KEY_ALIAS`, and `NOVAIPTV_SIGNING_KEY_PASSWORD`. Do not commit
+the key or passwords. Without all four, the release APK is not signed for
+installation. `-PomitDefaultXtream=true` prevents default provider credentials
+from being embedded in the APK.
+
+Use the PC project's `iptv_player.prepare_updates` tool to prepare the APK and
+`updates.json`; upload the versioned APK first and the manifest last to
+`StreamNator/updates` in Koofr. Only install updates from an account you trust.
 
 ### Adding a Playlist
 

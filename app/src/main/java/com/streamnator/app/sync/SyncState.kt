@@ -26,7 +26,19 @@ object SyncState {
 
     /** The merged records, and the keys this device held after the last sync. */
     fun load(text: String?): JsonObject {
-        val data = parse(text) ?: JsonObject()
+        val data = if (text == null) JsonObject() else parse(text)
+            ?: throw SyncException("Sync failed: the local sync state is invalid")
+        for (section in listOf(HISTORY, FAVORITES)) {
+            val entries = data.get(section)
+            val local = data.get("local_$section")
+            if ((entries != null && (!entries.isJsonObject ||
+                    entries.asJsonObject.size() != records(entries).size())) ||
+                (local != null && (!local.isJsonArray || local.asJsonArray.any {
+                    !it.isJsonPrimitive || !it.asJsonPrimitive.isString
+                }))) {
+                throw SyncException("Sync failed: the local sync state is invalid")
+            }
+        }
         return JsonObject().apply {
             add(HISTORY, records(data.get(HISTORY)))
             add(FAVORITES, records(data.get(FAVORITES)))
@@ -39,6 +51,17 @@ object SyncState {
         text?.let { JsonParser.parseString(it) }?.takeIf { it.isJsonObject }?.asJsonObject
     } catch (_: RuntimeException) {
         null
+    }
+
+    fun validShared(data: JsonObject): Boolean {
+        val version = data.get("v")
+        if (version == null || !version.isJsonPrimitive ||
+            !version.asJsonPrimitive.isNumber || version.toString() != "1") return false
+        return listOf(HISTORY, FAVORITES).all { section ->
+            val entries = data.get(section)
+            entries != null && entries.isJsonObject &&
+                entries.asJsonObject.size() == records(entries).size()
+        }
     }
 
     fun history(state: JsonObject): JsonObject = state.getAsJsonObject(HISTORY)
@@ -94,7 +117,7 @@ object SyncState {
         }
         val previous = held(state, true)
         for ((key, record) in favorites) if (key !in previous) mark(key, record, true)
-        for (key in removed) if (key !in favorites && starred.has(key)) mark(key, null, false)
+        for (key in removed) if (key !in favorites) mark(key, null, false)
     }
 
     /** Takes every newer record from another device's file. */

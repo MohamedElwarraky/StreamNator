@@ -5,11 +5,10 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.InputStream
 import java.text.SimpleDateFormat
+import java.text.ParsePosition
 import java.util.*
 
 object XmltvParser {
-
-    private val dateFormat = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
 
     fun parse(inputStream: InputStream): List<EpgProgram> {
         val programs = mutableListOf<EpgProgram>()
@@ -78,18 +77,15 @@ object XmltvParser {
         return programs
     }
 
-    private fun parseTime(timeStr: String?): Long {
-        if (timeStr == null) return 0
-        return try {
-            val clean = timeStr.replace(" +0", "").trim() + " +0000"
-            dateFormat.parse(clean)?.time ?: 0
-        } catch (e: Exception) {
-            try {
-                // Try without timezone
-                SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(timeStr.trim())?.time ?: 0
-            } catch (e2: Exception) {
-                0
-            }
+    internal fun parseTime(timeStr: String?): Long {
+        val input = timeStr?.trim() ?: return 0
+        if (!input.matches(Regex("""\d{14}(?:\s+[+-]\d{4})?"""))) return 0
+        val withZone = if (input.length == 14) "$input +0000" else input
+        val format = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply {
+            isLenient = false
         }
+        val position = ParsePosition(0)
+        val parsed = format.parse(withZone, position) ?: return 0
+        return if (position.index == withZone.length) parsed.time else 0
     }
 }

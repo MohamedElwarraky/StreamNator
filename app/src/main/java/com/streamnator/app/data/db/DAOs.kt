@@ -41,6 +41,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlist_id = :playlistId ORDER BY group_title, name")
     fun getByPlaylist(playlistId: Long): LiveData<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE playlist_id = :playlistId ORDER BY group_title, name")
+    suspend fun getByPlaylistNow(playlistId: Long): List<ChannelEntity>
+
     @Query("SELECT * FROM channels WHERE playlist_id = :playlistId AND group_title = :group ORDER BY name")
     fun getByGroup(playlistId: Long, group: String): LiveData<List<ChannelEntity>>
 
@@ -114,6 +117,9 @@ interface EpgSourceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(source: EpgSourceEntity): Long
+
+    @Query("UPDATE epg_sources SET last_fetched = :time WHERE id = :id")
+    suspend fun updateLastFetched(id: Long, time: Long)
 
     @Delete
     suspend fun delete(source: EpgSourceEntity)

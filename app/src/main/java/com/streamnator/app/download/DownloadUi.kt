@@ -14,6 +14,9 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.streamnator.app.R
+import com.streamnator.app.StreamNatorApp
+import com.streamnator.app.parental.ParentalPrompt
 import java.io.File
 
 /** Folder selection and download prompts. Create it with the activity, before it starts. */
@@ -36,7 +39,7 @@ class DownloadUi(private val activity: AppCompatActivity) {
         val options = mutableListOf<Pair<String, () -> Unit>>()
         for (folder in activity.getExternalFilesDirs(null).filterNotNull()) {
             val place = if (Environment.isExternalStorageRemovable(folder)) "SD card or USB" else "Internal storage"
-            options.add("$place (StreamNator app folder)" to { chooseAppFolder(folder) })
+            options.add("$place (${activity.getString(R.string.app_name)} app folder)" to { chooseAppFolder(folder) })
         }
         val volumes = activity.getSystemService(StorageManager::class.java).storageVolumes
         for (volume in volumes) {
@@ -68,8 +71,8 @@ class DownloadUi(private val activity: AppCompatActivity) {
             isFocusableInTouchMode = true
         }
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("StreamNator app folder")
-            .setMessage("This folder is private to StreamNator. Enter an optional subfolder name, or leave it blank.")
+            .setTitle("${activity.getString(R.string.app_name)} app folder")
+            .setMessage("This folder is private to ${activity.getString(R.string.app_name)}. Enter an optional subfolder name, or leave it blank.")
             .setView(subfolder)
             .setPositiveButton("Use folder", null)
             .setNegativeButton("Cancel", null)
@@ -112,7 +115,7 @@ class DownloadUi(private val activity: AppCompatActivity) {
             .setTitle("Select one folder")
             .setMessage(
                 "On the next screen, open or create a folder such as StreamNator, tap \"Use this folder\", then Allow. " +
-                    "StreamNator will only be able to use that folder and what is inside it."
+                    "${activity.getString(R.string.app_name)} will only be able to use that folder and what is inside it."
             )
             .setPositiveButton("Continue") { _, _ ->
                 try {
@@ -162,6 +165,7 @@ class DownloadUi(private val activity: AppCompatActivity) {
     }
 
     fun download(items: List<Download>) {
+        if (!authorize { download(items) }) return
         if (items.isEmpty()) {
             toast("This cannot be downloaded")
             return
@@ -177,16 +181,19 @@ class DownloadUi(private val activity: AppCompatActivity) {
 
     /** For lists, which can be very large. */
     fun confirmDownload(name: String, items: List<Download>) {
-        AlertDialog.Builder(activity)
+        if (!authorize { confirmDownload(name, items) }) return
+        val dialog = AlertDialog.Builder(activity)
             .setTitle("Download $name?")
             .setMessage("${items.size} files. Files you already have are skipped.")
             .setPositiveButton("Download") { _, _ -> download(items) }
             .setNegativeButton("Cancel", null)
             .show()
+        dismissWhenLocked(dialog)
     }
 
     /** The next sensible step: download, cancel, retry or delete. */
     fun act(item: Download) {
+        if (!authorize { act(item) }) return
         val queued = Downloads.queued(item.url)
         val file = Downloads.find(item.url)
         when {
@@ -197,6 +204,7 @@ class DownloadUi(private val activity: AppCompatActivity) {
     }
 
     fun manage(item: Download) {
+        if (!authorize { manage(item) }) return
         val builder = AlertDialog.Builder(activity).setTitle(item.title)
             .setMessage(Downloads.detailOf(item))
             .setNegativeButton("Cancel download") { _, _ -> Downloads.cancel(item) }
@@ -209,16 +217,36 @@ class DownloadUi(private val activity: AppCompatActivity) {
             if (item in Downloads.queue) dialog.setMessage(Downloads.detailOf(item)) else dialog.dismiss()
         }
         Downloads.changed.observe(activity, observer)
-        dialog.setOnDismissListener { Downloads.changed.removeObserver(observer) }
+        dismissWhenLocked(dialog) { Downloads.changed.removeObserver(observer) }
     }
 
     fun confirmDelete(name: String, uri: Uri) {
-        AlertDialog.Builder(activity)
+        if (!authorize { confirmDelete(name, uri) }) return
+        val dialog = AlertDialog.Builder(activity)
             .setTitle("Delete download?")
             .setMessage(name)
             .setPositiveButton("Delete") { _, _ -> Downloads.delete(uri) }
             .setNegativeButton("Keep", null)
             .show()
+        dismissWhenLocked(dialog)
+    }
+
+    private fun authorize(next: () -> Unit): Boolean {
+        if (!(activity.application as StreamNatorApp).parental.unknownRequiresPin()) return true
+        ParentalPrompt.unlock(activity) { if (it) next() }
+        return false
+    }
+
+    private fun dismissWhenLocked(dialog: AlertDialog, onDismiss: () -> Unit = {}) {
+        val session = (activity.application as StreamNatorApp).parental
+        val observer = androidx.lifecycle.Observer<Unit> {
+            if (session.locked) dialog.dismiss()
+        }
+        session.changed.observe(activity, observer)
+        dialog.setOnDismissListener {
+            session.changed.removeObserver(observer)
+            onDismiss()
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()

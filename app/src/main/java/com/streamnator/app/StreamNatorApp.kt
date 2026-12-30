@@ -9,7 +9,9 @@ import com.streamnator.app.data.prefs.PreferencesHelper
 import com.streamnator.app.data.repository.PlaylistRepository
 import com.streamnator.app.download.Downloads
 import com.streamnator.app.history.History
+import com.streamnator.app.parental.ParentalSession
 import com.streamnator.app.sync.Sync
+import com.streamnator.app.ui.epg.GuideReminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,14 +21,17 @@ import okhttp3.OkHttpClient
 class StreamNatorApp : Application(), ImageLoaderFactory {
     lateinit var database: AppDatabase
     lateinit var prefs: PreferencesHelper
+    lateinit var parental: ParentalSession
 
     override fun onCreate() {
         super.onCreate()
         database = AppDatabase.getInstance(this)
         prefs = PreferencesHelper(this)
+        parental = ParentalSession(this)
         Downloads.init(this)
         History.init(this)
         Sync.init(this)
+        GuideReminders.init(this)
 
         // Seed default playlist only once
         CoroutineScope(Dispatchers.IO).launch {

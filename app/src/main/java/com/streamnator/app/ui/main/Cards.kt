@@ -83,8 +83,9 @@ class CardAdapter(private val actions: CardActions) : RecyclerView.Adapter<CardA
     init { setHasStableIds(false) }
 
     fun submit(list: List<Title>) {
-        if (list === items) return
-        items = list
+        val visible = actions.model.visibleTitles(list)
+        if (visible === items) return
+        items = visible
         notifyDataSetChanged()
     }
 

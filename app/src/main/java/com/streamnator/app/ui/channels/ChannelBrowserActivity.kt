@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.streamnator.app.R
 import com.streamnator.app.StreamNatorApp
+import com.streamnator.app.parental.ParentalPrompt
 import com.streamnator.app.data.db.ChannelEntity
 import com.streamnator.app.data.repository.ChannelRepository
 import com.streamnator.app.ui.player.PlayerActivity
@@ -47,6 +48,10 @@ class ChannelBrowserActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ParentalPrompt.protectScreen(this) { initialize() }
+    }
+
+    private fun initialize() {
         setContentView(R.layout.activity_channels)
 
         val db = (application as StreamNatorApp).database

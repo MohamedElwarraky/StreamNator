@@ -10,9 +10,18 @@ val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val omitDefaultXtream = providers.gradleProperty("omitDefaultXtream").orNull == "true"
+val updateSigning = listOf(
+    "NOVAIPTV_SIGNING_STORE", "NOVAIPTV_SIGNING_STORE_PASSWORD",
+    "NOVAIPTV_SIGNING_KEY_ALIAS", "NOVAIPTV_SIGNING_KEY_PASSWORD"
+).associateWith { providers.environmentVariable(it).orNull }
+if (updateSigning.values.any { !it.isNullOrBlank() } && updateSigning.values.any { it.isNullOrBlank() }) {
+    throw GradleException("Provide all four NOVAIPTV_SIGNING_* environment variables, or none.")
+}
 
 fun localString(key: String): String {
-    val value = localProperties.getProperty(key, "").trim()
+    val value = if (omitDefaultXtream && key.startsWith("default.xtream.")) ""
+                else localProperties.getProperty(key, "").trim()
     return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
 
@@ -37,10 +46,22 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (updateSigning.values.all { !it.isNullOrBlank() }) {
+            create("externalUpdate") {
+                storeFile = file(updateSigning.getValue("NOVAIPTV_SIGNING_STORE")!!)
+                storePassword = updateSigning.getValue("NOVAIPTV_SIGNING_STORE_PASSWORD")
+                keyAlias = updateSigning.getValue("NOVAIPTV_SIGNING_KEY_ALIAS")
+                keyPassword = updateSigning.getValue("NOVAIPTV_SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("externalUpdate")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

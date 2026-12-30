@@ -24,6 +24,9 @@
                 android:text="Auto-refresh on startup" android:textSize="16sp" android:textColor="@color/white"/>
             <Switch android:id="@+id/auto_refresh_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:focusable="true" android:focusableInTouchMode="true"/>
         </LinearLayout>
+        <Button android:id="@+id/parental_controls" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Parental controls…"
+            android:focusable="true" android:layout_marginBottom="8dp"/>
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Playback" android:textSize="20sp" android:textColor="@color/red_accent"
             android:layout_marginTop="16dp" android:layout_marginBottom="12dp"/>
@@ -69,5 +72,14 @@
             android:text="Save &amp; sync now" android:layout_marginTop="8dp" android:focusable="true"/>
         <TextView android:id="@+id/sync_status" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="@color/white" android:textSize="14sp" android:layout_marginTop="4dp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Updates" android:textSize="20sp" android:textColor="@color/red_accent"
+            android:layout_marginTop="16dp" android:layout_marginBottom="4dp"/>
+        <Switch android:id="@+id/update_auto" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Check Koofr for updates at startup" android:textColor="@color/white" android:focusable="true"/>
+        <Button android:id="@+id/update_check" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Check Koofr updates" android:focusable="true"/>
+        <TextView android:id="@+id/update_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Uses the saved Koofr sync settings." android:textColor="@color/white" android:textSize="14sp"/>
     </LinearLayout>
 </ScrollView>

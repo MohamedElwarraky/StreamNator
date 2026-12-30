@@ -6,7 +6,8 @@ package com.streamnator.app.ui.player
  */
 object PlayerQueue {
     class Item(val title: String, val subtitle: String, val image: String?, val url: String, val channelId: Long,
-        val series: String = "", val seriesId: String = "", val finale: Boolean = false)
+        val series: String = "", val seriesId: String = "", val finale: Boolean = false,
+        val providerCategoryId: String = "")
 
     var items = emptyList<Item>()
         private set

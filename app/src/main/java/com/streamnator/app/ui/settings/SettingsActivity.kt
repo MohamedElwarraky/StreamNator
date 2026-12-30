@@ -7,11 +7,14 @@ import androidx.appcompat.app.AppCompatActivity
 import com.streamnator.app.R
 import com.streamnator.app.StreamNatorApp
 import com.streamnator.app.data.prefs.PreferencesHelper
+import com.streamnator.app.parental.ParentalSettings
 import com.streamnator.app.sync.Sync
+import com.streamnator.app.update.UpdateUi
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: PreferencesHelper
+    private lateinit var updates: UpdateUi
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +43,14 @@ class SettingsActivity : AppCompatActivity() {
         setupSpinner(skipSpinner, listOf("5s", "10s", "30s"), prefs.getSkipInterval()) { prefs.setSkipInterval(it) }
 
         setupSync()
+        updates = UpdateUi(this, findViewById(R.id.update_status))
+        val autoUpdate = findViewById<Switch>(R.id.update_auto)
+        autoUpdate.isChecked = UpdateUi.autoEnabled(this)
+        autoUpdate.setOnCheckedChangeListener { _, checked -> UpdateUi.setAutoEnabled(this, checked) }
+        findViewById<View>(R.id.update_check).setOnClickListener { updates.check() }
+        findViewById<View>(R.id.parental_controls).setOnClickListener {
+            ParentalSettings(this).open()
+        }
 
         backBtn.setOnClickListener { finish() }
         backBtn.requestFocus()

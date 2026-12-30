@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.streamnator.app.R
+import com.streamnator.app.parental.ParentalPrompt
 import com.streamnator.app.ui.main.EntryAdapter
 import com.streamnator.app.ui.player.PlayerActivity
 import com.streamnator.app.ui.player.PlayerQueue
@@ -23,6 +24,10 @@ class DownloadsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ParentalPrompt.protectScreen(this) { initialize() }
+    }
+
+    private fun initialize() {
         setContentView(R.layout.activity_downloads)
         findViewById<View>(R.id.btn_back).setOnClickListener { finish() }
         findViewById<View>(R.id.downloads_sort).setOnClickListener { chooseSort() }

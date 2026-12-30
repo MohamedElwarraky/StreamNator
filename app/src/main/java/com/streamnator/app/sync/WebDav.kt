@@ -31,7 +31,13 @@ class WebDav(url: String, user: String, password: String, private val account: S
         return Regex("sync-$account-[0-9a-f]+\\.json").findAll(listing).map { it.value }.toSortedSet()
             .mapNotNull { name ->
                 val (status, text) = request("GET", name, accept = 404)
-                val data = if (status == 404) null else SyncState.parse(text)
+                val data = if (status == 404) null else {
+                    val parsed = SyncState.parse(text)
+                    if (parsed == null || !SyncState.validShared(parsed)) {
+                        throw SyncException("Sync failed: a server sync file is invalid or unsupported")
+                    }
+                    parsed
+                }
                 if (name == own) uploaded = data
                 data
             }

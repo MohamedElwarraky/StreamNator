@@ -7,10 +7,32 @@
         <Button android:id="@+id/btn_back" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Back" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="EPG Guide" android:textSize="24sp" android:textColor="@color/white" android:gravity="center"/>
+            android:text="@string/guide_title" android:textSize="24sp" android:textColor="@color/white" android:gravity="center"/>
+        <Button android:id="@+id/btn_epg_sources" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/guide_sources" android:focusable="true" android:focusableInTouchMode="true"/>
         <Button android:id="@+id/btn_today" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Today" android:focusable="true" android:focusableInTouchMode="true"/>
+            android:text="@string/guide_refresh" android:focusable="true" android:focusableInTouchMode="true"/>
     </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/btn_provider_channels" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/guide_provider_channels"
+            android:focusable="true" android:focusableInTouchMode="true"/>
+        <Button android:id="@+id/btn_xmltv" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/guide_xmltv"
+            android:focusable="true" android:focusableInTouchMode="true"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/guide_overview_navigation" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/btn_now_next" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/guide_now_next"/>
+        <Button android:id="@+id/btn_guide_previous" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/previous" android:visibility="gone"/>
+        <Button android:id="@+id/btn_guide_next" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/next" android:visibility="gone"/>
+    </LinearLayout>
+    <TextView android:id="@+id/epg_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="@color/white"/>
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/epg_list"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:focusable="true" android:focusableInTouchMode="true"/>
