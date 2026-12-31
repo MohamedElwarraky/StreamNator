@@ -99,6 +99,9 @@ iptvnator/
 
 ### Build & Run
 
+When adding an Xtream playlist, the User-Agent is prefilled but can be changed;
+the server URL, username, and password are left empty.
+
 ```bash
 # Clone the repository
 git clone https://github.com/Sewer2K/streamnator.git
@@ -112,6 +115,10 @@ cd streamnator
 ```
 
 Or open the project in Android Studio and click **Run**.
+
+If this workspace has a `.nova-debug-home` directory, keep it private. On
+Windows, set `$env:ANDROID_USER_HOME = (Resolve-Path .\.nova-debug-home).Path`
+before building to reuse its debug signing key. This is not a release key.
 
 ### Koofr app updates
 

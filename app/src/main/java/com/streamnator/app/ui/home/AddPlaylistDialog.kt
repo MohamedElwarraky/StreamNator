@@ -31,6 +31,7 @@ class AddPlaylistDialog : DialogFragment() {
 
         typeRadio.setOnCheckedChangeListener { _, id ->
             xtreamLayout.visibility = if (id == R.id.type_xtream) View.VISIBLE else View.GONE
+            urlInput.visibility = if (id == R.id.type_xtream) View.GONE else View.VISIBLE
         }
 
         return AlertDialog.Builder(requireContext())
@@ -39,7 +40,7 @@ class AddPlaylistDialog : DialogFragment() {
             .setPositiveButton("Save") { dialog, _ ->
                 val name = nameInput.text.toString().ifEmpty { "Playlist" }
                 val url = urlInput.text.toString()
-                val userAgent = userAgentInput.text.toString().ifEmpty { "StreamNator/1.0" }
+                val userAgent = userAgentInput.text.toString().ifEmpty { getString(R.string.default_user_agent) }
                 val db = (requireActivity().application as StreamNatorApp).database
                 val repo = PlaylistRepository(db)
                 val prefs = (requireActivity().application as StreamNatorApp).prefs

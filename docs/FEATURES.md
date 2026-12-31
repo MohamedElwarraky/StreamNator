@@ -3,10 +3,33 @@
 Reference for keeping the Android and PC versions the same. The PC column is based on the PC
 README, code review, and synthetic UI checks; provider-backed workflows have not been verified.
 
-Both apps offer optional device-local parental controls: use **Settings > Advanced settings >
-Parental controls** on PC or **Settings > Parental controls** on Android. Set a PIN, select the
-categories to protect, and choose **Lock now**. On PC, uncheck a category to protect it; on
-Android, check it. Unlock from the same settings. The PIN and category selections stay on each
+The separate `NovaIPTV_Tizen` project is an early Samsung TV implementation and is not
+at feature parity. It now has WebDAV history/favorites sync and an offline library for
+the TV downloads folder; these have only been exercised with mocked browser APIs and
+have not been tested on a Samsung TV. In-app updates and shared download folder/index
+behavior are not implemented.
+New Android and Tizen Xtream account forms start with blank server, username, and password
+fields and a `StreamNator/1.0` User-Agent. On Tizen the chosen User-Agent applies to playback
+and downloads; catalog requests use the TV browser's User-Agent. Tizen has local watch history,
+movie and episode resume, series season selection, grouped Continue Watching, and episode
+queues with resume-or-restart prompts for manually selected watched items and automatic
+next-episode playback, multiple Xtream accounts, history removal,
+a paged Xtream now/next guide and session-only reminders, individual download job
+progress and controls, movie details, resume-or-restart choices for directly selected
+titles, AVPlay audio/subtitle track selection and integer trick-play speeds, M3U URL
+playlist browsing/playback, device-local parental controls, WebDAV sync of history and
+favorites, and offline playback from the TV downloads folder. These features have only
+been tested with mocked TV APIs, not on a TV. Season and whole-series downloads queue
+episodes after confirmation, skipping files already downloaded or in progress. Android's
+fractional playback speeds are still missing.
+
+Tizen supports HTTP(S) XMLTV sources in its guide and matches them by channel EPG ID
+or name for both Xtream and M3U. A source must support browser CORS; compressed feeds
+and real-TV connectivity have not been validated. PC and Android offer optional
+device-local parental controls in Settings. Tizen has a Parental controls screen in the
+TV header. Set a PIN, select the categories to protect,
+and choose **Lock now**. On PC, uncheck a category to protect it; on Android and Tizen,
+check it. Unlock from the same screen. The PIN and category selections stay on each
 device and are not synced. The session locks on app restart or account switch; newly added
 categories are not automatically protected.
 
@@ -16,7 +39,9 @@ History, Downloads, Search, Channel Browser and TV Guide screens, and download a
 unlocking as a whole; PC also requires unlocking to open Downloads or export. Android may index
 provider movies and series on a metered connection while locked to verify categories. The PIN
 does not protect downloaded files from other apps, and there is no in-app forgotten-PIN reset.
-Android device and TV-remote behavior has not been tested on hardware.
+Tizen gates History, Favorites, Downloads and the provider TV Guide while locked. Tizen controls
+have only been exercised with mocked browser APIs, not on a Samsung TV. Android device and
+TV-remote behavior has not been tested on hardware.
 
 - **Yes**: already on PC
 - **Partly**: exists but behaves differently
@@ -111,6 +136,9 @@ The original folder and download-index names remain unchanged so existing synced
 Downloaded files, stream addresses and provider logins are never uploaded or deleted. Each device needs
 the same provider account. Custom categories, settings and Android M3U playlists are not synced. The
 newest change wins, so device clocks should be correct.
+Tizen also uses this format for Xtream accounts. Its WebDAV server must allow browser
+CORS requests for `PROPFIND`, `MKCOL`, `GET`, and `PUT`, plus the authorization and
+depth headers; Koofr compatibility from a Samsung TV browser has not been verified.
 
 ## Downloads
 
@@ -129,7 +157,7 @@ newest change wins, so device clocks should be correct.
 | Folder scanned to detect downloaded files | Yes | |
 | Downloaded file played first, otherwise the stream | Yes | |
 | Falls back to the stream if the local file is damaged | Check | Not verified |
-| List of downloaded files with play and delete | Yes | PC scans up to four folder levels and skips symbolic links; direct offline playback does not create provider history |
+| List of downloaded files with play and delete | Yes | Tizen can play and delete files in the TV downloads folder, but does not scan subfolders |
 | Sort downloads by folder, name, date or size | Yes | Android limits its folder scan to 20,000 files |
 
 ## Playlists
